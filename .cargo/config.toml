@@ -1,0 +1,8 @@
+# Use every instruction set the building machine has. This changes speed
+# only. Rust never fuses or reorders float operations, so results stay
+# bit-identical to a baseline x86-64 or aarch64 build, and `em selfcheck`
+# checks that on every build in CI. A binary built this way may not start
+# on an older processor, so scripts/release.sh builds releases for
+# x86-64-v3 instead. See docs/DESIGN.md.
+[build]
+rustflags = ["-C", "target-cpu=native"]

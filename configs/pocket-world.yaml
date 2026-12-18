@@ -1,0 +1,38 @@
+# A detour world of pockets. Every food item sits in a pocket of walls with one
+# side open, and the pocket moves with the food when it grows back, so there is
+# no place worth waiting at. Scored on the second detour probe. Add
+# `world.pocket_hand: true` and `world.wall_length: 2.5` for pinwheel pockets
+# whose short way round is to one hand.
+name: pocket-world
+seeds: 3
+world:
+  size: [40, 40]
+  food_count: 20
+  food_bites: 4
+  bite_energy: 2.5
+  bad_bite_energy: 0.5
+  regrow_ticks: 5
+  fixity: 1.0
+  reliability: 1.0
+  pockets: true
+body:
+  taste_decay: 0.9
+population: 256
+lifetime_ticks: 1600
+generations: 300
+energy:
+  start: 30.0
+  basal_per_tick: 0.04
+brain:
+  architecture: recurrent
+  max_hidden: 16
+genome:
+  mutation_sigma: 0.03
+probes: [detour2]
+probe:
+  sample: 64
+  every_generations: 10
+log:
+  checkpoint_every: 100
+  lineage: false
+  replay_every: 0

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Evolving Minds</title>
+  <rect x="16" y="16" width="224" height="224" rx="40" fill="#ffffff"/>
+  <circle cx="128" cy="128" r="70" fill="none" stroke="#0b0c0f" stroke-width="11"/>
+  <circle cx="152" cy="104" r="22" fill="#e0321c"/>
+</svg>

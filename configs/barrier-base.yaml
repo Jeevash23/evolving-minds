@@ -1,0 +1,38 @@
+# Base world for barrier.sweep.yaml. An ecological world of 80 by 40, cut into
+# two food regions. Cue 0 pays in one half and cue 1 in the other, and eaten
+# food grows back in the half it was eaten in. Creatures are born and die in
+# the world with no fitness function. The log has region_crossings.
+name: barrier-base
+mode: ecological
+seeds: 12
+world:
+  size: [80, 40]
+  food_count: 320
+  bite_energy: 2.5
+  bad_bite_energy: 1.0
+  fixity: 1.0
+  regrow_ticks: 80
+  regions: 2
+  regrow_in_region: true
+population: 512            # slots, the most creatures alive at once
+lifetime_ticks: 400
+generations: 300
+ecology:
+  reproduce_at: 60
+  child_energy: 30
+  max_age: 1200
+brain:
+  architecture: recurrent
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+probes: [learning]
+probe:
+  sample: 32
+  every_generations: 5
+log:
+  checkpoint_every: 25
+  lineage: false
+  compact_lineage: true
+  replay_every: 0
+  region_crossings: true

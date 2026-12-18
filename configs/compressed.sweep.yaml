@@ -1,0 +1,9 @@
+# Direct against compressed genomes, in the world of forage-small.yaml. A
+# direct genome spells out every weight of the brain. A compressed one has 64
+# genes that are grown into a brain of the same size. Compare foraging with
+#   em report runs/compress.sweep.json
+name: compress
+base: forage-small.yaml
+seeds: 8
+axes:
+  genome.encoding: [direct, compressed]

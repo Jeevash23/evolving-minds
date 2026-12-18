@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/engine", "crates/gpu", "crates/cli", "crates/viewer"]
+
+[workspace.package]
+# The version is part of ENGINE_VERSION, which every run file and the
+# determinism references carry. Raising it needs new references.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["The Evolving Minds authors"]
+readme = "README.md"
+keywords = ["artificial-life", "evolution", "neuroevolution", "simulation", "deterministic"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+parquet = { version = "55", default-features = false, features = ["snap"] }
+
+# One profile for everything. Tests and benches also run in release so the
+# shared target folder holds a single set of artefacts.
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 4
+panic = "abort"
+
+[profile.test]
+opt-level = 3
+debug = false
+
+[profile.dev]
+opt-level = 3
+debug = false

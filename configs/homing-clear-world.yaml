@@ -1,0 +1,40 @@
+# A homing world with four laid-out nests and no food within 4 units of a nest.
+# Every creature starts its life at its nest, and the energy of a bite counts
+# only once it is carried back within 3 units of it. Scored on the second
+# homing probe. The log has nest_banked_share and nest_bitten_near_share.
+name: homing-clear-world
+seeds: 3
+world:
+  size: [40, 40]
+  food_count: 40
+  food_bites: 4
+  bite_energy: 2.5
+  bad_bite_energy: 0.5
+  regrow_ticks: 10
+  fixity: 1.0
+  reliability: 1.0
+  nest_radius: 3.0
+  nest_sites: 4
+  nest_clear: 4.0
+body:
+  taste_decay: 0.9
+population: 256
+lifetime_ticks: 1600
+generations: 300
+energy:
+  start: 30.0
+  basal_per_tick: 0.04
+brain:
+  architecture: recurrent
+  max_hidden: 16
+genome:
+  mutation_sigma: 0.03
+probes: [homing2]
+probe:
+  sample: 64
+  every_generations: 10
+log:
+  checkpoint_every: 100
+  lineage: false
+  replay_every: 0
+  nest_near_bites: true

@@ -1,0 +1,14 @@
+# A diet in a world with two food regions, crossed with a barrier between the
+# halves and with a good food that changes. With fixity 0.5 the good foods of
+# the two halves swap between epochs half the time, so a line held in its half
+# by the barrier must change its gut where an open line can move. Read a cell
+# with
+#   em niches RUN
+#   em series RUN --col diet_spread
+#   em series RUN --col region_crossings
+name: diet-world
+base: diet-world-base.yaml
+seeds: 12
+axes:
+  world.barrier_leak: [1.0, 0.01]
+  world.fixity: [1.0, 0.5]

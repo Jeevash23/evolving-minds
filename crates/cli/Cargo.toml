@@ -1,0 +1,33 @@
+[package]
+name = "em-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "em, the Evolving Minds command line, also usable as a library to add brains of your own"
+categories = ["science", "simulation", "command-line-utilities"]
+# Not for crates.io yet. The crates depend on each other by path only.
+publish = false
+# src/main.rs is the library root, not a program of its own.
+autobins = false
+
+# The whole command line is a library, so a program of your own can add a
+# brain and then be a full `em` (see docs/ADDING-A-BRAIN.md). The library
+# root is still called main.rs from when it was the program itself.
+[lib]
+name = "em_cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "em"
+path = "src/bin/em.rs"
+
+[dependencies]
+em-engine = { path = "../engine" }
+em-gpu = { path = "../gpu" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true

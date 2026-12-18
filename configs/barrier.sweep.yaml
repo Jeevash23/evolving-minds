@@ -1,0 +1,10 @@
+# A barrier between the two food regions of barrier-base.yaml, from open (1.0)
+# to closed (0.0). A move into the other half goes through with the chance
+# world.barrier_leak, and a child is born on its parent's side. The world
+# wraps round, so its edge is a barrier too. Compare the cells with
+#   em series RUN --col region_crossings --last 100
+name: barrier
+base: barrier-base.yaml
+seeds: 12
+axes:
+  world.barrier_leak: [1.0, 0.1, 0.01, 0.001, 0.0]

@@ -1,0 +1,39 @@
+# A detour world. 64 walls that cannot be seen are laid out afresh for every
+# generation. A move into a wall is held and felt as a bump, while food behind
+# it is still seen, so a creature has to go round an end. The log has
+# wall_bumps and the detour probe with its controls, for example
+#   em series RUN --col detour_open_success_mean
+name: detour-world
+seeds: 3
+world:
+  size: [40, 40]
+  food_count: 160
+  food_bites: 4
+  bite_energy: 2.5
+  bad_bite_energy: 0.5
+  regrow_ticks: 60
+  fixity: 1.0
+  reliability: 1.0
+  walls: 64
+body:
+  taste_decay: 0.9
+population: 256
+lifetime_ticks: 1600
+generations: 300
+energy:
+  start: 30.0
+  basal_per_tick: 0.04
+brain:
+  architecture: recurrent
+  max_hidden: 16
+genome:
+  mutation_sigma: 0.03
+probes: [learning, detour]
+probe:
+  sample: 64
+  every_generations: 5
+log:
+  checkpoint_every: 100
+  lineage: false
+  replay_every: 0
+  probe_controls: true

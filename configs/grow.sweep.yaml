@@ -1,0 +1,11 @@
+# Does a brain grow, and does a price on it hold it back? Three levels of brain
+# cost, none, low and high energy for each neuron and each synapse. Read the
+# size of the brains with
+#   em series RUN --col units_mean
+name: grow
+base: grow-base.yaml
+seeds: 12
+zip:
+  cost:
+    brain.cost_per_neuron: [0.0, 0.0005, 0.005]
+    brain.cost_per_synapse: [0.0, 0.00005, 0.0005]

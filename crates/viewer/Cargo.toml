@@ -1,0 +1,23 @@
+[package]
+name = "em-viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "The Evolving Minds app: runs, sweeps, lineages and an instrument for watching one generation"
+categories = ["science", "simulation", "visualization"]
+publish = false
+
+[[bin]]
+name = "em-view"
+path = "src/main.rs"
+
+[dependencies]
+em-engine = { path = "../engine" }
+serde_json.workspace = true
+miniquad = "0.4"
+fontdue = "0.9"
+font8x8 = "0.3"
+png = "0.18"

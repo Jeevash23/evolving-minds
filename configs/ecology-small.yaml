@@ -1,0 +1,33 @@
+# Ecological mode. There are no generations and no fitness function. A creature
+# with enough energy has a child nearby, and one that runs out of energy, or
+# grows old, dies. The population is whatever the world can feed. A
+# "generation" here is an epoch of 400 ticks for the logs. After the run try
+#   em openness RUN --seed 0
+name: ecology-small
+mode: ecological
+seeds: 4
+world:
+  size: [40, 40]
+  food_count: 160
+  fixity: 1.0
+  regrow_ticks: 80
+population: 256            # slots, the most creatures alive at once
+lifetime_ticks: 400
+generations: 150
+ecology:
+  reproduce_at: 60
+  child_energy: 30
+  max_age: 1200
+brain:
+  architecture: recurrent
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+probes: [learning]
+probe:
+  # The first learning probe. A config that leaves version out gets the second.
+  version: 1
+  sample: 32
+  every_generations: 5
+log:
+  checkpoint_every: 25

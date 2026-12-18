@@ -1,0 +1,19 @@
+# Reflex brains in a world with four kinds of food, of which one is good. A
+# quick run that shows the reflex brain and all four food shapes in the viewer.
+name: four-foods
+seeds: 4
+world:
+  size: [32, 32]
+  food_types: 4
+  food_count: 128
+  fixity: 1.0
+population: 128
+lifetime_ticks: 400
+generations: 40
+brain:
+  architecture: reflex
+genome:
+  mutation_sigma: 0.05
+log:
+  checkpoint_every: 10
+  replay_every: 20

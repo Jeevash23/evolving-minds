@@ -1,0 +1,45 @@
+# Base world for grow-plastic.sweep.yaml. A plastic brain whose number of units
+# is inherited, in a world where the good food changes between generations half
+# the time. Switching a unit on, copying one and removing one each have a
+# chance of their own at a birth. The genome is direct, because a compressed
+# genome cannot say which units exist.
+name: grow-plastic-base
+seeds: 12
+world:
+  size: [40, 40]
+  food_count: 160
+  food_bites: 4
+  bite_energy: 2.5
+  bad_bite_energy: 0.5
+  bad_bite_energy_final: 2.5
+  ramp_generations: 250
+  regrow_ticks: 60
+  fixity: 0.5
+  reliability: 1.0
+body:
+  taste_decay: 0.9
+population: 256
+lifetime_ticks: 1600
+generations: 1000
+energy:
+  start: 30.0
+  basal_per_tick: 0.04
+brain:
+  architecture: grow-plastic
+  max_hidden: 16
+  start_hidden: 2
+genome:
+  mutation_sigma: 0.03
+  structure_on_rate: 0.02
+  structure_copy_rate: 0.02
+  structure_remove_rate: 0.02
+probes: [learning]
+probe:
+  version: 2
+  sample: 64
+  every_generations: 5
+log:
+  checkpoint_every: 100
+  lineage: false
+  compact_lineage: true
+  replay_every: 0

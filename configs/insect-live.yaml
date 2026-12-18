@@ -1,0 +1,18 @@
+# A small world with insect-style brains, for watching live in the viewer.
+#   em-view --live configs/insect-live.yaml
+name: insect-live
+world:
+  size: [40, 40]
+  food_count: 120
+  fixity: 0.5
+  reliability: 1.0
+population: 160
+lifetime_ticks: 600
+generations: 100
+brain:
+  architecture: insect
+  max_hidden: 16
+  cost_per_neuron: 0.0005
+  cost_per_synapse: 0.00005
+genome:
+  mutation_sigma: 0.05

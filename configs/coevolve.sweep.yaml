@@ -1,0 +1,8 @@
+# Scripted predators against predators whose brains evolve, in the world of
+# predators.yaml. Compare how many prey are caught in each cell with
+#   em report runs/coevolve.sweep.json
+name: coevolve
+base: predators.yaml
+seeds: 6
+axes:
+  predators.evolved: [false, true]

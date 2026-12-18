@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "evolving-minds": {
+      "command": "target/release/em",
+      "args": ["mcp"]
+    }
+  }
+}

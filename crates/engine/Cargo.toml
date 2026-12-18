@@ -1,0 +1,19 @@
+[package]
+name = "em-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "The Evolving Minds simulation: worlds, bodies, brains, evolution and probes, deterministic to the byte"
+categories = ["science", "simulation"]
+# Not published to crates.io yet.
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+parquet.workspace = true

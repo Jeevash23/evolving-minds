@@ -1,0 +1,28 @@
+# A small, quick foraging run, and the engine's smoke test. There are two food
+# types and the good one never changes, so an inborn preference is all a
+# creature needs. Watch foraging, the net energy from food, over the 40
+# generations with `em report RUN` or `em-view --run RUN`.
+name: forage-small
+seeds: 20
+world:
+  size: [32, 32]
+  food_count: 96
+  fixity: 1.0
+  reliability: 1.0
+population: 128
+lifetime_ticks: 400
+generations: 40
+brain:
+  architecture: recurrent
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+probes: [learning]
+probe:
+  # The first learning probe. A config that leaves version out gets the second.
+  version: 1
+  sample: 32
+  every_generations: 5
+log:
+  checkpoint_every: 10
+  replay_every: 20

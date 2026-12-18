@@ -1,0 +1,9 @@
+# One food region against two, in ecological mode. With two, cue 0 pays in one
+# half of the world and cue 1 in the other, so two ways of life can exist side
+# by side. Read a cell with `em niches RUN`, which sorts the specialists by
+# where they live, and `em openness RUN` for the lines of descent that last.
+name: regions
+base: regions-base.yaml
+seeds: 12
+axes:
+  world.regions: [1, 2]

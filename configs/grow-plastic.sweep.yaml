@@ -1,0 +1,14 @@
+# Does a plastic brain grow where learning pays, and does a brain cost hold it
+# back? A world where the good food never changes and one where it changes half
+# the time, at three levels of brain cost. A large sweep. Read it with
+#   em series RUN --col units_mean
+#   em learners runs/grow-plastic.sweep.json
+name: grow-plastic
+base: grow-plastic-base.yaml
+seeds: 12
+axes:
+  world.fixity: [1.0, 0.5]
+zip:
+  cost:
+    brain.cost_per_neuron: [0.0, 0.0005, 0.005]
+    brain.cost_per_synapse: [0.0, 0.00005, 0.0005]

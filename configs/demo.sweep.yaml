@@ -1,0 +1,11 @@
+# A small sweep that finishes in seconds. Reflex against recurrent brains, in a
+# world where the good food never changes (fixity 1.0) and one where it changes
+# between generations half the time (fixity 0.5). Look at it with
+#   em report runs/demo.sweep.json
+#   em-view --sweep demo
+name: demo
+base: forage-small.yaml
+seeds: 4
+axes:
+  world.fixity: [1.0, 0.5]
+  brain.architecture: [reflex, recurrent]

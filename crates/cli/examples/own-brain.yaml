@@ -1,0 +1,25 @@
+# A run with the brain defined in own_brain.rs. Plain `em` does not know
+# this brain. The example program does:
+#   cargo run --release --example own_brain -- run crates/cli/examples/own-brain.yaml --seeds 4
+name: own-brain
+world:
+  size: [32, 32]
+  food_count: 96
+  fixity: 1.0
+  reliability: 1.0
+population: 128
+lifetime_ticks: 400
+generations: 40
+brain:
+  architecture: leaky
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+probes: [learning, memory]
+probe:
+  version: 2
+  sample: 32
+  every_generations: 5
+log:
+  checkpoint_every: 10
+  replay_every: 20

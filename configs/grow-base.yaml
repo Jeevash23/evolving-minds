@@ -1,0 +1,26 @@
+# Base world for grow.sweep.yaml. A larger foraging world with a recurrent
+# brain whose number of units is inherited. Creatures start with 2 hidden units
+# and can have up to 16. At a birth a unit may be switched on, copied or
+# removed, with the chance genome.structure_rate. The log has units_mean and
+# units_max.
+name: grow-base
+seeds: 12
+world:
+  size: [48, 48]
+  food_count: 192
+  fixity: 1.0
+population: 128
+lifetime_ticks: 400
+generations: 300
+brain:
+  architecture: grow
+  max_hidden: 16
+  start_hidden: 2
+genome:
+  mutation_sigma: 0.05
+  structure_rate: 0.05
+log:
+  checkpoint_every: 50
+  lineage: false
+  compact_lineage: true
+  replay_every: 0

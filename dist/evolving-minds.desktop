@@ -1,0 +1,14 @@
+# Desktop entry for em-view. scripts/release.sh packs it with the icon.
+# To install for one user, with em and em-view on the PATH:
+#   install -Dm644 evolving-minds.png ~/.local/share/icons/hicolor/256x256/apps/evolving-minds.png
+#   install -Dm644 evolving-minds.desktop ~/.local/share/applications/evolving-minds.desktop
+# em-view looks for runs/ and configs/ in the folder it starts in. To open
+# a project folder from the menu, add a line Path=/full/path/to/the/project
+[Desktop Entry]
+Type=Application
+Name=Evolving Minds
+Comment=Artificial life research engine. Runs, curves, instrument, lineage
+Exec=em-view
+Icon=evolving-minds
+Terminal=false
+Categories=Science;Biology;ArtificialIntelligence;

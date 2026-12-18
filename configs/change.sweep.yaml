@@ -1,0 +1,11 @@
+# Does learning evolve when the good food changes between generations, inside
+# a life, or both? world.change_between is the chance that a life starts on
+# another good food than the life before ended on. world.change_within is the
+# chance that it changes partway through a life. A large sweep. Count the
+# learners of each cell with `em learners runs/change.sweep.json --home`.
+name: change
+base: change-base.yaml
+seeds: 40
+axes:
+  world.change_between: [0.0, 0.25, 0.5]
+  world.change_within: [0.0, 0.25, 0.5]

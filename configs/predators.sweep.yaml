@@ -1,0 +1,11 @@
+# Does swarming evolve when a group can confuse its predators? Three cells in
+# the world of predators.yaml, with no predators, with predators that cannot be
+# confused and with predators that can. The neighbours column of
+# `em report runs/swarm.sweep.json` measures clumping.
+name: swarm
+base: predators.yaml
+seeds: 6
+zip:
+  predators:
+    predators.count: [0, 6, 6]
+    predators.confusion: [0.0, 0.0, 1.0]

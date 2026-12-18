@@ -1,0 +1,200 @@
+{
+  "cases": {
+    "battery": {
+      "digest": "890ae9a847e2c7c06efec626dc971b1754ae38e7a8ff66b46d6b5ac874578311",
+      "files": {
+        "config.yaml": "0b26e391ed7cf2fe125e06f1add56d82f6d6320bbe8a875bbf31e682b18708c2",
+        "manifest.json": "5bf58898ed1f2093ce6cfa645864b0a7068d416f3d644926f9b79ad4609b8463",
+        "seed-000/checkpoints/gen-000003.ckpt": "6e0d611e5f4a9f99efba86e4070920f9c42d8adeb8cfbf7fc2e39f602c1ff775",
+        "seed-000/checkpoints/gen-000006.ckpt": "8ed9b9b01de1965ce639048f9fd2e2470fd147a707bd0dd88315444e1efdbea8",
+        "seed-000/generations.parquet": "014c3f949bc61af05a6657e1721f6db7d4fab84229a75d883b826011e4ae3ca9",
+        "seed-000/lineage.parquet": "19cb9ba63f7e764f7a99eef4f8333006bd9b77e972372d1690d4bf40547e167b",
+        "seed-000/replays/gen-000000.emr": "4cd0ab6daf10634294dc80f6bb1524a1bdafdeb59201b0497e245b58b1688b61",
+        "seed-000/replays/gen-000003.emr": "f919c054e9ac443058a2ddbee069c019fee7f4c1bcb3332b9783a51945033492",
+        "seed-001/checkpoints/gen-000003.ckpt": "4573c940b2bcf98d6069cc1035c308c33bc85d27ede2be3ff5cd6e01f947d1ed",
+        "seed-001/checkpoints/gen-000006.ckpt": "8d41fb51c73eb3ceafd42bb05a1f7e364c8c6be127d507945d73b1148ae93de2",
+        "seed-001/generations.parquet": "75a18e9cb07a53bedb82a89e9f30077df69011c78ef4228cbf6aa95fca4bb501",
+        "seed-001/lineage.parquet": "6350b47663e7c81b43e0fc43dde5351dff0dc539e7fe8cb3eac3dbeae0cab78c",
+        "seed-001/replays/gen-000000.emr": "d187b1af4dbf6f0b389852721f1bfefbe8695d314e466e6c190dbadde591737e",
+        "seed-001/replays/gen-000003.emr": "e5e98373ace54971b086e2e90ca18a547bff9d170539f93bb55de778796ec2cc"
+      }
+    },
+    "compressed": {
+      "digest": "330c294f1e51bed047a74b36c1ec58b187b176947723f51b73370bb865f89c0a",
+      "files": {
+        "config.yaml": "57e6bdf97182de3dedea774aebced01a5e20307afb8ea56ecaaaa7a54e1e79e8",
+        "manifest.json": "c27c86b6aa344b177d80f93df29302ae2b8080db6f531725fca75122005255cd",
+        "seed-000/checkpoints/gen-000003.ckpt": "c9ed110aa5b7f3060273e6c06e7c0076c2dbaeeb960967d219275edc6870544a",
+        "seed-000/checkpoints/gen-000006.ckpt": "d24318f64208f3f031fa65c5fe450d855f3ca64b3800dc3cbae0490cb394708e",
+        "seed-000/generations.parquet": "d63dbaa957007b66db5176b21a7a4528a9568fb38769b84f528bb4f6c3bc1610",
+        "seed-000/lineage.parquet": "253b2e305e2e6ce6f2d50b287b61756020c37ce1a509cf94f21ebdeb362d7aed",
+        "seed-000/replays/gen-000000.emr": "9c3ecc5840a5d41baa700bf0b4fb50274633eedfa639f6f03f792fb18a801de6",
+        "seed-000/replays/gen-000003.emr": "802d0a995fb6ed69e543343e66203b16379dd5e9c71a0fc5afc5ff4316c6d149",
+        "seed-001/checkpoints/gen-000003.ckpt": "dfd65012d554315e998903da7347f5e8dfc1a534819d1173a2b57ef9e10822b0",
+        "seed-001/checkpoints/gen-000006.ckpt": "c5329f0ff9cbd8ed2b15a974826164cad09c31d5340b4ff870cb51781c6c9643",
+        "seed-001/generations.parquet": "6ea2375c750c9fda335df4790bc4cee38e9f1977b3740e4c0067308ad8584776",
+        "seed-001/lineage.parquet": "2fe8f90ff6296d6ba7744f4f2b8edc5c20898cf4b9b0ce0d66bd8192c4219049",
+        "seed-001/replays/gen-000000.emr": "b9a6652e9705076c23dc28681c93106ef0083c673099a34bd3422086817bf06f",
+        "seed-001/replays/gen-000003.emr": "737e4415b291ef8efc6f09d473c9133ccf91acdf51ed0a54dba1b61c02c458f4"
+      }
+    },
+    "ecological": {
+      "digest": "7c31e6e8bdc4a2934d042f3d4ffcfce80dfb80b563e29898621ba914a3eb7ed6",
+      "files": {
+        "config.yaml": "8c315f3f1139d5df1f83c310a676d4fb567959f164bedf3d37f118fcddddacea",
+        "manifest.json": "495e8e104e6954cc6f0ce1772e575996edcb9f08ec051782e824ca7ac03e839a",
+        "seed-000/checkpoints/gen-000003.ckpt": "ee69ace22702a7c1f272f39fd6a2b8dbda1681bca8f4b74227afb238b60080f0",
+        "seed-000/checkpoints/gen-000006.ckpt": "0d9dabe1d8963688fa261419a6acfc500223637f159d0438cfdbb9229ca4a215",
+        "seed-000/generations.parquet": "5fa0e319b7433248d507c2fd6c90e8e2c6b3c628bc56760ecd79cec2d85c0e41",
+        "seed-000/lineage.parquet": "e7aa844a08b284189aa5059415010e82a7456b858a9499ce8db80611f38d1b37",
+        "seed-000/replays/gen-000000.emr": "c1a0e1a2625582892a7cd08b0ad58d9785935c87664ffbb16b99caa2c5a33526",
+        "seed-000/replays/gen-000003.emr": "b9a6d4e3761e444f05a47118805d5b9110e8f3a048ed675f937cff2dccce0985",
+        "seed-001/checkpoints/gen-000003.ckpt": "0434461170826526db38ea80dbd08393eb7856b209de097d8cfca7aff501bc1a",
+        "seed-001/checkpoints/gen-000006.ckpt": "b4ccc086fca234ba043a74a794a3daf4213b49f89a9c628b888168b05b0a1f63",
+        "seed-001/generations.parquet": "2fc3f0ef5db00c07a13773f1ce2d6b97c356bac70255270091c6907753f10646",
+        "seed-001/lineage.parquet": "a8175015a0d705e6b641df001e9c525f592ac2a31ac42e1c74fbc1a3a59f3c0f",
+        "seed-001/replays/gen-000000.emr": "bc6dc04ea5ce94c0fe117929dd6fd8afa94de2c3e30d99d127f43a90a260b6de",
+        "seed-001/replays/gen-000003.emr": "30e34440db11bbf8b646c32242765a7e9453d1b68017af9eb7e132c6a62075ca"
+      }
+    },
+    "ecological-predators": {
+      "digest": "f98e26b0e1af40e0c1f2488737978985a84d2414651ec6a177b9510618dc0575",
+      "files": {
+        "config.yaml": "229a6ffd17e27ce4c07f6c9e83c4fcb82c4e2d3ff0ebb8a946d48d743ed7f33d",
+        "manifest.json": "77d3a0113a4986da66c597189a319401765f276a7293047d0b5703b4da77b1b4",
+        "seed-000/checkpoints/gen-000003.ckpt": "b4272e545e0b7d1cb22d4ada3e2d42850232673fe3e11ca4a787ac1136e5b6f6",
+        "seed-000/checkpoints/gen-000006.ckpt": "f93d20d48983401f2388a44690cc9c0ae242a103e0f6026abe3ceea2c456c504",
+        "seed-000/generations.parquet": "6e1d549294f94694e90011be98a0cc278f449f2d8bf946595d5eab5dcd6d83f2",
+        "seed-000/lineage.parquet": "c0f6f0c99e470f9af7bf181e1036e6b95bd24b85b3ce8b4521f22d8e83b9a0f9",
+        "seed-000/replays/gen-000000.emr": "d1168d4ae864954a29214fe9a77dc3ee9de98ad14c58a8ec3ded9a7a2a5831a2",
+        "seed-000/replays/gen-000003.emr": "0f0f44dc7ad9712f3dbb90b231b60741f40b65ebe7ba29f7d7b0e4872f113c19",
+        "seed-001/checkpoints/gen-000003.ckpt": "365b5ef29322d0dc3be9d21633e67af23a8a4e7826ec1ab18a73a80e0570273d",
+        "seed-001/checkpoints/gen-000006.ckpt": "58aba7972ff836d53c914684cf671a1f37ec9d71e3a0678df9ec45061b4d828d",
+        "seed-001/generations.parquet": "d1b19ea849c1c3758e75177d5809c2492c810cdddc85364ca613e50405534352",
+        "seed-001/lineage.parquet": "52e8dfe655121bfe918f6a3987c5d5ef0dc4845b420f7ec92fa211af14bafb5a",
+        "seed-001/replays/gen-000000.emr": "c51c1b4be552f3e923719a0df1dd4a7d6406bac92dd4b2228afb6053eafae6b7",
+        "seed-001/replays/gen-000003.emr": "b8e79aaa1a429877d7e50aeaf37abaad67bad619a51462e9359ec0f30fb31ae1"
+      }
+    },
+    "insect": {
+      "digest": "654ae8fb8dfc12ab6b4f659a1515c2f1c9720cfbe77ed0a0241b37ef77da41ba",
+      "files": {
+        "config.yaml": "b1c0ab48601365d8ca0faaa6bc5d3d4203525cc53e23aa14dd6552ed7e37385b",
+        "manifest.json": "1693e19455af28e2b287a7c21e3dd31cc0534cd2656032953ffcb87f894cf174",
+        "seed-000/checkpoints/gen-000003.ckpt": "43dc3468191569120adec64b7210c8520735fea831be1f5fbc8012173dbd657f",
+        "seed-000/checkpoints/gen-000006.ckpt": "67e058608e7392b8509907e55039cb713401178d402ba877c6c991416c7c2394",
+        "seed-000/generations.parquet": "6895762c6a024b01bc647b84ecd98171ac3b4f061822bdd5dd9e589d60aa5735",
+        "seed-000/lineage.parquet": "7695c8db4793a4032e380410d88d8dd458bf1004cf74f55c9f771cf46518703f",
+        "seed-000/replays/gen-000000.emr": "4b0b6f28566ae1ecd53a54ab6cc078b3f7d33f0ec9adc46bc67aa27da3704a6c",
+        "seed-000/replays/gen-000003.emr": "3d91efa4d9942ff175ad59121706f443ff0ea9f6d20b7353060c6094d27b55ea",
+        "seed-001/checkpoints/gen-000003.ckpt": "8218d09b3410c6a7cb9cc39790ed6003dde9cad977513f8a010969327a133e42",
+        "seed-001/checkpoints/gen-000006.ckpt": "f6ea9c34baa6f34781ac35e577dd2dafe2c889e864ef5bab3c626555861bb45c",
+        "seed-001/generations.parquet": "4ffe05f0d69190f942ab94a4166832b12c64ad6ccfd3e44fb898cc398b47482e",
+        "seed-001/lineage.parquet": "e51f65deded23500232cb2baebcccf8e77847f1da57f84577a7b4ed06b2eefa8",
+        "seed-001/replays/gen-000000.emr": "34f8a81d5bd83edc7e2ef94a78499f2f31477d9b8f98cf851db77072099e2b15",
+        "seed-001/replays/gen-000003.emr": "cfb66ffbf3248f13475ca06599e193c6c3a6a610eb8fe7f7885ea4d2c29ccd13"
+      }
+    },
+    "plastic": {
+      "digest": "d5adbe4a7cd8a30e409cb34d10dc871e9279eb4b3aee963b0727111a46725fe2",
+      "files": {
+        "config.yaml": "b46a83ad5f22aca8a82c144509a66063f72cb9a46b3caf773c3784ae6b22eb4b",
+        "manifest.json": "b45a0fc24b3eb334a9967aa46e978d46447823f5a6c5c6be36a8059dac9f527d",
+        "seed-000/checkpoints/gen-000003.ckpt": "641c6a9c08cbf30e6dfc50e9e91dc8692c5166d1552ea5b4c28cdc850cefad58",
+        "seed-000/checkpoints/gen-000006.ckpt": "f858c55fe203cbd51d01d0a59ac8595a11ad7bf19fca1cf0ee7100c4e9b9a734",
+        "seed-000/generations.parquet": "2f511112a23bf9b546bd0ec1454bfa121d4eb189f6dcc2507cdeaedac897ef95",
+        "seed-000/lineage.parquet": "2ed6963d2fbe6f0928ca2259707af31b09e71fbf511432d262044333881550ee",
+        "seed-000/replays/gen-000000.emr": "659e0c8a8a80f554b8bf2d885104e106e427f9c1a43477d7c4ab362144c4fa5e",
+        "seed-000/replays/gen-000003.emr": "ec767ebb7497a0b900a403725fe1df0f1dc751fd41c721d0613f717dcd36fe6e",
+        "seed-001/checkpoints/gen-000003.ckpt": "79d266a95667e032953afe676cfa04442af04321d51989964d8c90d6484b781d",
+        "seed-001/checkpoints/gen-000006.ckpt": "b38b3a500ace706a8fad218c9e1734ddfa0baa2bdbe27850fa969156afe3aa1a",
+        "seed-001/generations.parquet": "24ca779cd0914296d8e8912c61596ab50c8b092d55785f3886a6cad07d327722",
+        "seed-001/lineage.parquet": "3c81226ebb4da25670b4e817868d8bd97fc8cae5c7664a7c9a1f51bffc3d12e3",
+        "seed-001/replays/gen-000000.emr": "09a68561fa66fcce3ff991424ea01a2c76fa87059256ca6c2fdb19cc231d02dd",
+        "seed-001/replays/gen-000003.emr": "00579afa71ee7a31b3f89d7358a3bed1d4b471f91ed3d5c429fc0b522f2f3818"
+      }
+    },
+    "predators": {
+      "digest": "5863197b199dcb2b3623e94c39b772ddb18b4911ebed91f5cbbb7c86d8875650",
+      "files": {
+        "config.yaml": "aea15b9f2458c0997e11eac551bf75cfc961e9dfc98cdfe91c0f38a35409e359",
+        "manifest.json": "473b7fd76415421689b36a037ee75e48ef2a26f68d9ff1473a7d3d5ed9b8b030",
+        "seed-000/checkpoints/gen-000003.ckpt": "242f98a677a726ea83f9177de64d709ab85d4e0b19b4c76cd7ec5bf50b054f5b",
+        "seed-000/checkpoints/gen-000006.ckpt": "1bb81d786e81a1177b9302be8829f0a7188ad22d33cb9880239225d52194cc6c",
+        "seed-000/generations.parquet": "4d44d7c774e207c3e1af2580aeea1ce52eb19c8d7b07e24257158051426dcba9",
+        "seed-000/lineage.parquet": "34065d6de8807663642c33e1efead4e6302d9b3abf60c2c02437c4ef7686e8f3",
+        "seed-000/replays/gen-000000.emr": "ad12b3e9070741f578efd0ef2bccecd4543de5f665eaadbaa0b5debab6968795",
+        "seed-000/replays/gen-000003.emr": "f30095ca90393aadde0f6d065ccfcb49996748988e108e41f23fde755147dbcc",
+        "seed-001/checkpoints/gen-000003.ckpt": "d736e320088d97c34da9efd5840419dde4de4f3800cb9f5b13299dd8e6666a5f",
+        "seed-001/checkpoints/gen-000006.ckpt": "7912f984a316bd6659b76cba24c76b0776fe36f6d5bd5b6c753693e36f6fa091",
+        "seed-001/generations.parquet": "7bfb2179016c6b77472a2fd27a838ca82f116bf420ba2ebdd184e53ff7999331",
+        "seed-001/lineage.parquet": "2e2dceeff2209b791c5c399e585433915560f7ff9e62acaf95686b254342b9da",
+        "seed-001/replays/gen-000000.emr": "edd045e7c339c65ac1a7ca99d7e62b134a632cd7fdd2850bd5f553ecb4f92945",
+        "seed-001/replays/gen-000003.emr": "43b62fd20456b657c75bf76f164cbd146fe58c21bf7a80bd9cbb1ed2d2029b21"
+      }
+    },
+    "recurrent": {
+      "digest": "1b97f4a9b7070348f2b8919112b91d4bca5e6d77907f985ef277845f7f77065c",
+      "files": {
+        "config.yaml": "9590f86b9858c69d6aa6009f37e9e4ec75ca7b9bfd939c2b45d1e7e2bd38afb3",
+        "manifest.json": "dceaec216cf5bc56a0905c4e5a0e3df0dadaeb673714e8b58e72b76d9798394c",
+        "seed-000/checkpoints/gen-000003.ckpt": "b3e0a21e0a757b96264505414c6da31b7d219c977464ea059795548afa74ba04",
+        "seed-000/checkpoints/gen-000006.ckpt": "77c690bf34320dbbb59afc22588d6d6e1fd7c390441161040efa93e1e7aeb056",
+        "seed-000/generations.parquet": "e2f1bc52370bbb6798bc4fff0ea86e8c516af1d858c2c58e92c467fac78f0836",
+        "seed-000/lineage.parquet": "5a598a7e4995b868d3181b7fbc2193d7ef564fef335ec39dc3cc15b03567ba92",
+        "seed-000/replays/gen-000000.emr": "9fdfb9ceb9b1f6b3428611c258369c11fd3eb36b955a2cb71ebdfa03b24cda47",
+        "seed-000/replays/gen-000003.emr": "f6fc1ddc1ea081f50b1aa3cdea954ed5fa43d39e505117d9f1869f7b00d1b55f",
+        "seed-001/checkpoints/gen-000003.ckpt": "639d13dd3cd848cce3f065d4587be173c7f647aa14c11b5be998c66ebd617240",
+        "seed-001/checkpoints/gen-000006.ckpt": "879f847e510779a1b60e0ae6f026143e5e5b2ad4a24971bbd25a9cb7fbabf4db",
+        "seed-001/generations.parquet": "b01d53ae367238872e34c8f2b0a8cdb42493f4d5db474d887817b75ff40a6b0d",
+        "seed-001/lineage.parquet": "f9efcfb84d853d6b4f0a452ed0696563de80195b6909e3cf09b14589c0acbae8",
+        "seed-001/replays/gen-000000.emr": "dcd670e9ca4acf66fd2e8892f8f0da5df061049907716d43343bd0a6e3230378",
+        "seed-001/replays/gen-000003.emr": "a6ab7cc0695a9fe4c7e0eeeef529dc962cc8c288cb036883f9e3ca131e316068"
+      }
+    },
+    "reflex": {
+      "digest": "5ba18bff92f0dec8b006ed40da7eea9266533dd0a4d789f3ede9121ee12d3b78",
+      "files": {
+        "config.yaml": "4cda859ee9f82e2a2b5eb0dddd826d70a1aebb004d49d47049f56285b8d2007b",
+        "manifest.json": "867d5c33687dff92bfc3a7ba739db14e55f41a1066be6847cfc901c81abd40e5",
+        "seed-000/checkpoints/gen-000003.ckpt": "db9493e37bcddf3dac5edfe1f440b540470111e5e2417e9f1facad093caedf5c",
+        "seed-000/checkpoints/gen-000006.ckpt": "172b40fa50a77252c879070ad9425b492751f2c3fb86b1c8cb6d812e6e9b8181",
+        "seed-000/generations.parquet": "4f4eb7cb1e31fddb140c918c12c4d8c6afb93f911a5d694cf8074876eb6ef592",
+        "seed-000/lineage.parquet": "cc6802726ce53c19c9c719e1c9c58e60133cacbb1f111cb40ada996c6dfc05fa",
+        "seed-000/replays/gen-000000.emr": "35b00468335c069d2f867b8c8d6f36a30ac1da089973699da4c4b116f4f927c7",
+        "seed-000/replays/gen-000003.emr": "5b825d30d1244ec0c14adebc4196390a6f4a649c9c2a4a561d584906202198d6",
+        "seed-001/checkpoints/gen-000003.ckpt": "69478dc5e79c4875657b3ee6acc44d6004da040be9fe5f720c7c7c6cf854181b",
+        "seed-001/checkpoints/gen-000006.ckpt": "26818e4120eb8adf41ff498833542fbf743ff97ee53e242f7bd3bb76bd9cff3a",
+        "seed-001/generations.parquet": "2c8e26c43c424f001f7e450ebd1120bf989e3a91cc35b2a8d262f1751f558595",
+        "seed-001/lineage.parquet": "49f747114bd4893e279ad42ee37f55f0392b5a5554a2be323ecbf071b657d01a",
+        "seed-001/replays/gen-000000.emr": "f61bb5f34a7a553b41e91ac4410ca541601e751e68e425e5af54828968dfdf5a",
+        "seed-001/replays/gen-000003.emr": "3fc2fe1b6c7e1ff720a30787a43d16250469fddd68733ca9ac0c961eb6514bdc"
+      }
+    },
+    "zero-rate": {
+      "digest": "910ed176a288e22717d327331a1fc05c7485abc7516c027d102eaebd7d06255b",
+      "files": {
+        "config.yaml": "552e70496f9d8b12b236d02d0f47c820e96ea5b9223f60c27694cc85e1b2e281",
+        "manifest.json": "81f6aee61ace483c42630401bce70c8fe3c3becd6ebeb2ead0144f9100956ddb",
+        "seed-000/checkpoints/gen-000003.ckpt": "563e924aadfe52150fbc50ca4da69ffbd86714b6894afd91a3b0416540ea3053",
+        "seed-000/checkpoints/gen-000006.ckpt": "37cb4373788d8277df56008d622b73c8c39c59cca9fc0474393d51d46ebefa8d",
+        "seed-000/generations.parquet": "436db2c36102912874f840a7e673fa104f90d7bd2bd65645ff9d6a0230b795ee",
+        "seed-000/lineage.parquet": "2e20af21116654fc669f642179305276b99b09ef0763c26878cb30c48d594db1",
+        "seed-000/replays/gen-000000.emr": "96e2e117060b809ef91deae9d13422dfde100b6cb409a0a3742104ba39895f18",
+        "seed-000/replays/gen-000003.emr": "2b2023ffce3110c3d19384a26dc8a1c4bc211c35baa2c96f23194c0fd21c61ce",
+        "seed-001/checkpoints/gen-000003.ckpt": "a39315b91577296d79d29fddf682ece5ab4b65789c6dda1b84ad24fc2ae6b2e8",
+        "seed-001/checkpoints/gen-000006.ckpt": "f22645d466dc48d172deeb73605e8ea2cdce567d026cd7d80fb1f6c29f335d07",
+        "seed-001/generations.parquet": "e6a32e443c16180f8b0531b4976ffe69e0cdb5428edfa3bc4955e290c8827b71",
+        "seed-001/lineage.parquet": "3defecf0ae8cbd60a9b7cada783407cdd6842a54caf2cb51d536ac2c1a7d1cef",
+        "seed-001/replays/gen-000000.emr": "80afab2d9f5e3bcdbbb34aa185553443a5e59c9b6a6e4197e6df9ec1090b456b",
+        "seed-001/replays/gen-000003.emr": "dbe2f15816458db008c18b3b82b67a5df9f2e0babfc770402a7108a7b28f0ecb"
+      }
+    }
+  },
+  "differences": [],
+  "digest": "af4d5af6fcff23d74b3975f0e486226e3ea00aca9e239d9e1d4a34b9e2dbb389",
+  "engine_version": "em-engine 0.1.0 sim-2",
+  "machine": "x86_64 linux",
+  "matches": null,
+  "reference": null
+}

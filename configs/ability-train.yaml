@@ -1,0 +1,43 @@
+# Settings for training brains directly on the ability probes, with no world
+# in between. --probe picks the test a creature is selected on and --arch the
+# brain, for example
+#   em probe train configs/ability-train.yaml --probe memory --arch recurrent
+# Run as an ordinary experiment, it evolves insect-style brains grown from a
+# compressed genome and scores them on five probes.
+name: ability-train
+seeds: 4
+world:
+  size: [40, 40]
+  food_count: 160
+  food_bites: 4
+  bite_energy: 2.5
+  bad_bite_energy: 0.5
+  bad_bite_energy_final: 2.5
+  ramp_generations: 250
+  regrow_ticks: 60
+  fixity: 0.5
+  reliability: 1.0
+body:
+  taste_decay: 0.9
+population: 256
+lifetime_ticks: 1600
+generations: 400
+energy:
+  start: 30.0
+  basal_per_tick: 0.04
+brain:
+  architecture: insect
+  max_hidden: 16
+genome:
+  mutation_sigma: 0.03
+  encoding: compressed
+  compressed_size: 206
+probes: [learning, memory, reversal, detour, homing]
+probe:
+  version: 2
+  sample: 64
+  every_generations: 5
+log:
+  checkpoint_every: 1000
+  lineage: false
+  replay_every: 0

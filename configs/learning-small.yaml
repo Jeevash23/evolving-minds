@@ -1,0 +1,29 @@
+# A small cell of the learning grid with plastic brains. The good food changes
+# between generations half the time (fixity 0.5) and early life always predicts
+# later life (reliability 1.0), the corner where learning is expected to pay.
+# Count learners with `em learners RUN` and test one population at home with
+#   em probe home RUN --seed 0
+name: learning-small
+seeds: 8
+world:
+  size: [40, 40]
+  food_count: 120
+  fixity: 0.5
+  reliability: 1.0
+population: 256
+lifetime_ticks: 600
+generations: 120
+brain:
+  architecture: plastic
+  max_hidden: 16
+genome:
+  mutation_sigma: 0.05
+probes: [learning]
+probe:
+  # The first learning probe. A config that leaves version out gets the second.
+  version: 1
+  sample: 64
+  every_generations: 2
+log:
+  checkpoint_every: 20
+  replay_every: 40

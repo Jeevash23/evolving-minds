@@ -1,0 +1,16 @@
+# When does learning evolve? The first experiment in one file. It crosses how
+# often the good food stays the same (fixity), how well early life predicts
+# later life (reliability), brain cost and brain architecture, 108 cells of 20
+# seeds. It is very large. See what it would run first with
+#   em sweep configs/learning-grid.sweep.yaml --dry-run
+name: learning-grid
+base: learning-grid-v1.yaml
+seeds: 20
+axes:
+  world.fixity: [1.0, 0.75, 0.5]
+  world.reliability: [1.0, 0.75, 0.5]
+  brain.architecture: [reflex, recurrent, plastic, insect]
+zip:
+  cost:
+    brain.cost_per_neuron: [0.0, 0.0001, 0.001]
+    brain.cost_per_synapse: [0.0, 0.00001, 0.0001]

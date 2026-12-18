@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evolving-minds"
+version = "0.1.0"
+description = "Read Evolving Minds runs and recordings from Python, and drive the engine through its command line."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "The Evolving Minds authors" }]
+dependencies = ["numpy>=1.22"]
+
+[project.urls]
+Source = "https://github.com/Jeevash23/evolving-minds"
+
+[project.optional-dependencies]
+# Per-generation logs as tables.
+tables = ["pyarrow>=12", "pandas>=1.5"]
+
+[tool.setuptools]
+packages = ["evolving_minds"]

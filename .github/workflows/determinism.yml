@@ -1,0 +1,33 @@
+# Does a build on another machine give the same bytes as the reference?
+# The reference in results/determinism/golden.json was made on an x86_64
+# Linux machine. Each job builds the command-line program and runs
+# `em selfcheck` against it: small runs that cover every brain, both modes,
+# predators, every probe and every option, compared file by file. A second
+# step writes as sim-2, the oldest simulation number this build reproduces,
+# and compares with the reference of that number.
+name: Same bytes on every machine
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selfcheck:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the command-line program
+        run: cargo build --release -p em-cli
+      - name: Compare every output file with the reference
+        run: target/release/em selfcheck --against results/determinism/golden.json
+      - name: Check that a config with no newer option still gives the bytes of sim-2
+        run: target/release/em selfcheck --as sim-2 --against results/determinism/golden-sim-2.json
+      - name: Run the gates and the command-line tests
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --release -p em-engine -p em-cli

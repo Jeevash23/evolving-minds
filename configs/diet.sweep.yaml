@@ -1,0 +1,11 @@
+# A heritable diet against one good food for everyone, at two costs of a wrong
+# bite. With genome.diet false, cue 0 or cue 1 is good for every creature. With
+# it true, each creature's diet sets what each food pays it. Read a cell with
+#   em niches RUN
+#   em series RUN --col diet_spread
+name: diet
+base: diet-base.yaml
+seeds: 12
+axes:
+  genome.diet: [false, true]
+  world.bad_bite_energy: [2.5, 1.0]

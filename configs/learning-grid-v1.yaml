@@ -1,0 +1,32 @@
+# One cell of the learning grid (learning-grid.sweep.yaml), and the config
+# `em bench` uses when it is given none. The grid varies world.fixity,
+# world.reliability, brain.cost_* and brain.architecture. The values are
+# starting points, not tuned results.
+name: learning-grid-v1
+mode: generational
+seeds: 20
+world:
+  size: [64, 64]
+  food_types: 2
+  food_count: 256
+  fixity: 0.5               # chance the good food stays the same next generation
+  reliability: 1.0          # chance early experience matches later payoff
+population: 512
+lifetime_ticks: 2000
+generations: 500
+brain:
+  architecture: recurrent   # reflex | recurrent | plastic | insect
+  max_hidden: 32
+  cost_per_neuron: 0.0001   # the grid's "low" level. "High" is ten times this
+  cost_per_synapse: 0.00001
+genome:
+  encoding: direct
+  mutation_sigma: 0.02
+probes: [learning]
+probe:
+  # The first learning probe. A config that leaves version out gets the second.
+  version: 1
+log:
+  every_generations: 1
+  checkpoint_every: 25
+  replay_every: 50

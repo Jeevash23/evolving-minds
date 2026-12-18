@@ -1,0 +1,30 @@
+# The ability battery on a population evolving in the plain foraging world.
+# Every probe but side is scored on a sample every 5 generations, with the
+# controls of detour and homing and the reversal score before the swap. Read
+# any of them with `em series RUN --col NAME`, for example
+#   em series RUN --col detour2_index_mean
+name: probes-v2
+seeds: 2
+world:
+  size: [32, 32]
+  food_count: 96
+  fixity: 1.0
+body:
+  taste_decay: 0.9
+population: 128
+lifetime_ticks: 400
+generations: 60
+brain:
+  architecture: recurrent
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+probes: [learning, memory, reversal, detour, homing, detour2, homing2]
+probe:
+  sample: 32
+  every_generations: 5
+log:
+  checkpoint_every: 20
+  replay_every: 30
+  probe_controls: true
+  reversal_before_swap: true

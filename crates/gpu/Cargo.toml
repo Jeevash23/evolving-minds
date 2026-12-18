@@ -1,0 +1,18 @@
+[package]
+name = "em-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "GPU brain backend for the Evolving Minds engine, built on wgpu"
+categories = ["science", "simulation"]
+# Not for crates.io yet. The crates depend on each other by path only.
+publish = false
+
+[dependencies]
+em-engine = { path = "../engine" }
+wgpu = { version = "24", default-features = false, features = ["wgsl"] }
+pollster = "0.4"
+bytemuck = "1"

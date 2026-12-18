@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0, 19 December 2026
+
+The first public release. The engine writes simulation version `sim-18` and reads runs of every version from `sim-2` on.
+
+**Engine.**
+- A 2D world of point creatures with vision rays, smell and inside senses of energy, taste and damage, in which energy is the only currency and every tick balances.
+- Six brains. Reflex, recurrent, plastic, insect-style, and `grow` and `grow-plastic`, whose number of units is inherited. More can be registered from outside the engine.
+- Direct and compressed genomes, genes that switch off, and structural mutations that add, copy or remove units.
+- Generational and ecological modes. Predators that are scripted, bred between generations or living in the world.
+- World options for changing food, lying cues, heritable diets over up to four food types, food regions with barriers, hidden food, invisible walls, pockets of walls and nests.
+- A battery of ability tests in a separate arena. Learning in two versions, memory, reversal, detour and homing in two versions, and a test of where food was. Starts from birth, after a short life, or at an age drawn afresh.
+- Byte-identical results on any machine and any number of threads, and resume equality, checked by `em selfcheck` against reference files.
+- A CPU backend, which is the reference, and a GPU backend on wgpu for large brains.
+
+**Command line.**
+- `em` runs, resumes, sweeps and benchmarks, and answers every command in JSON.
+- Probing, training on probes and lesions. Learners per cell, the home test, open-endedness, convergence between replays, niches, recordings as NumPy arrays, and figures drawn from the logs.
+- `em mcp` serves the commands to AI agents as MCP tools.
+
+**App.**
+- `em-view` lists runs, draws their curves, lays a sweep out on a grid, draws family trees, and opens any replay in an instrument with live lesions, dropped food and branching.
+- A new look for the release. Paper and ink, one red mark for the thing under study, and fonts built into the binary, so the app looks the same everywhere.
+- Every screen can be drawn to a PNG with no window.
+
+**Python.** A package that reads runs, sweeps and recordings and calls the command line. It needs only NumPy.

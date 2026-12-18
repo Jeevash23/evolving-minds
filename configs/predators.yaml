@@ -1,0 +1,26 @@
+# Creatures hunted by scripted predators. They can see each other and the
+# predators. With confusion above 0 a strike is less likely to succeed when
+# other creatures are close to the target, as in Olson et al. (2013).
+# `em report RUN` gives caught and neighbours, a measure of clumping.
+name: predators
+seeds: 6
+world:
+  size: [40, 40]
+  food_count: 160
+  fixity: 1.0
+body:
+  social_vision: true
+predators:
+  count: 6
+  confusion: 1.0
+population: 192
+lifetime_ticks: 500
+generations: 150
+brain:
+  architecture: recurrent
+  max_hidden: 8
+genome:
+  mutation_sigma: 0.05
+log:
+  checkpoint_every: 25
+  replay_every: 50

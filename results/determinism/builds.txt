@@ -1,0 +1,17 @@
+Builds of the same source, each run through: em selfcheck --against results/determinism/golden.json
+Reference: the default build, target-cpu=native, opt-level 3, on x86_64 Linux (rustc 1.100.0 (0ef1bc386 2026-11-09) (Arch Linux rust 1:1.100.0-1))
+
+== target-cpu=x86-64 (no AVX, no FMA), opt-level 3
+    Finished `release` profile [optimized] target(s) in 2m 49s
+digest af4d5af6fcff23d74b3975f0e486226e3ea00aca9e239d9e1d4a34b9e2dbb389
+Every file is byte for byte the same as the reference made on x86_64 linux.
+
+== target-cpu=native, opt-level 1, 16 codegen units
+    Finished `release` profile [optimized] target(s) in 2m 14s
+digest af4d5af6fcff23d74b3975f0e486226e3ea00aca9e239d9e1d4a34b9e2dbb389
+Every file is byte for byte the same as the reference made on x86_64 linux.
+
+== target-cpu=x86-64-v3, the release build (scripts/release.sh)
+digest af4d5af6fcff23d74b3975f0e486226e3ea00aca9e239d9e1d4a34b9e2dbb389
+Every file is byte for byte the same as the reference made on x86_64 linux.
+dist/evolving-minds-0.1.0-linux-x86_64.tar.gz  4.6M
