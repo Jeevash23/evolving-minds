@@ -22,6 +22,9 @@ em-view: the Evolving Minds app
   em-view <replay.emr>                      open a replay in the instrument
   em-view --live <config.yaml> [--seed K]   run a world live from generation 0
   em-view --run <run-dir> [--seed K]        open a run's curves across generations
+  em-view --run <run-dir> --checkpoint GEN [--seed K]
+                                            live the generation of a checkpoint again in the instrument.
+                                            GEN is a generation, or last for the final population
 
 Options
   --screen NAME          start on runs, run, instrument, lineage or launch
@@ -36,7 +39,7 @@ Options
   --do \"CMD; CMD\"        run instrument commands first, e.g. \"goto 150; select best; unit 1 3; knockout\"
   --screenshot FILE.png  draw one frame to a PNG without opening a window, then exit
   --keys \"down r\"        with --screenshot: press these keys first (enter esc up down left right space
-                         delete, or text)
+                         delete pgup pgdn, or text)
   --click \"X,Y X,Y\"      with --screenshot: click these points first, after any --keys
   --size WxH             window or screenshot size in pixels (default 1600x900)
   --theme light|dark     colours to use (default: the theme chosen last time)
@@ -58,7 +61,7 @@ Instrument keys
   click or tab or b  select a creature     click or up/down  choose a unit of its brain
   k knock out or restore the unit   f drop food at the mouse   1-4 food cue
   m bookmark   , . previous/next bookmark   n next generation   c clear interventions
-  pgup/pgdn previous/next replay    : or / or ctrl+p   command palette
+  pgup/pgdn previous/next generation kept    : or / or ctrl+p   command palette
   r rays   t trail   l lineage/energy colour   ? all keys   q quit
 ";
 
@@ -85,8 +88,8 @@ fn inside(runs: &Path, dir: &Path) -> Option<PathBuf> {
 }
 
 /// Every option the app takes. Each is followed by a value.
-const OPTIONS: [&str; 19] = [
-    "--live", "--run", "--seed", "--screen", "--sweep", "--runs", "--converge", "--verdict", "--interventions", "--log", "--do", "--screenshot", "--keys", "--click", "--hover", "--size", "--theme", "--sidebar",
+const OPTIONS: [&str; 20] = [
+    "--live", "--run", "--seed", "--checkpoint", "--screen", "--sweep", "--runs", "--converge", "--verdict", "--interventions", "--log", "--do", "--screenshot", "--keys", "--click", "--hover", "--size", "--theme", "--sidebar",
     "--icon",
 ];
 
@@ -245,8 +248,16 @@ fn main() {
         shell.open_replay(&absolute(path)).unwrap_or_else(|e| fail(e));
     }
     if let Some(dir) = opt("--run") {
-        shell.open_run(absolute(&dir));
+        let dir = absolute(&dir);
+        shell.open_run(dir.clone());
         shell.seed = seed;
+        if let Some(at) = opt("--checkpoint") {
+            let gen = if at == "last" { None } else { Some(at.parse::<u32>().unwrap_or_else(|_| fail(format!("--checkpoint wants a generation or last, not '{at}'")))) };
+            let seed = seed.or_else(|| em_engine::runner::load_run(&dir).ok().and_then(|r| r.1.seeds.first().copied())).unwrap_or(0);
+            shell.open_checkpoint(&dir, seed, gen).unwrap_or_else(|e| fail(e));
+        }
+    } else if opt("--checkpoint").is_some() {
+        fail("--checkpoint wants the run it is of, with --run");
     }
     if let Some(name) = opt("--sweep") {
         if !data::sweep_file(&shell.root, &name).is_file() {
@@ -264,6 +275,13 @@ fn main() {
             "sweep" => Screen::Sweep,
             other => fail(format!("no screen '{other}'")),
         };
+        // The instrument of a run shows the latest generation it kept.
+        if shell.screen == Screen::Instrument && shell.app.is_none() && shell.run_dir.is_some() {
+            match shell.open_latest() {
+                Ok(m) => shell.say(m),
+                Err(e) => fail(e),
+            }
+        }
     }
     if let Some(app) = &mut shell.app {
         if let Some(file) = opt("--interventions") {

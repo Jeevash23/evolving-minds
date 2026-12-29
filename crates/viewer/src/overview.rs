@@ -497,7 +497,7 @@ impl Shell {
         let cols = if shown.len() > 5 && pw >= 614.0 { 2 } else { 1 };
         let rows = shown.len().div_ceil(cols);
         let step = if info.eco { "epoch" } else { "generation" };
-        let marks = self.tree_seed().and_then(|sd| run.seeds.iter().find(|s| s.seed == sd)).map(|s| s.replays.clone()).unwrap_or_default();
+        let (marks, saved) = self.tree_seed().and_then(|sd| run.seeds.iter().find(|s| s.seed == sd)).map(|s| (s.replays.clone(), s.checkpoints.clone())).unwrap_or_default();
         // What the lines are, and what a click does, under the plots.
         let key = match (many, self.seed) {
             (true, None) => format!("The strong line is the median of {} seeds. The inner band holds the middle half of them and the outer one all of them.", run.seeds.len()),
@@ -506,12 +506,13 @@ impl Shell {
             (false, Some(s)) if run.seeds.len() > 1 => format!("The strong line is seed {s}. Each thin line is another seed."),
             _ => String::new(),
         };
-        let mut hint = if !marks.is_empty() {
-            format!("{key} Markers on the axis are the replays of seed {}. Click a curve to open the nearest one in the instrument.", self.tree_seed().unwrap_or(0))
-        } else if info.eco {
-            format!("{key} This run has no replays. Watch an ecological world live from New run.")
-        } else {
-            format!("{key} This seed has no replays.")
+        let of = self.tree_seed().unwrap_or(0);
+        let click = "Click a curve to open the nearest in the instrument.";
+        let mut hint = match (marks.is_empty(), saved.is_empty()) {
+            (false, false) => format!("{key} On the axis the triangles are the replays of seed {of} and the dots its checkpoints. {click}"),
+            (false, true) => format!("{key} The triangles on the axis are the replays of seed {of}. {click}"),
+            (true, false) => format!("{key} The dots on the axis are the checkpoints of seed {of}. {click}"),
+            (true, true) => format!("{key} This seed has no replay and no checkpoint yet."),
         };
         // Why the openness panel is missing, when it is.
         if let Some(note) = &run.openness_note {
@@ -561,6 +562,11 @@ impl Shell {
                     c.label_mid(gx(g), ay + 7.0, &format!("{g:.0}"), Font::MonoSmall, t.text3);
                 }
                 g += every;
+            }
+            // The last checkpoint holds the generation after the last one
+            // lived, so it lies just past the end of the curves.
+            for &m in &saved {
+                c.disc(gx(m as f32).min(x0 + w0 + 10.0), ay - 3.0, 1.6, t.text2);
             }
             for &m in &marks {
                 let x = gx(m as f32);

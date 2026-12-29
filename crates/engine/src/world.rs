@@ -814,6 +814,26 @@ impl World {
         self.diet_world
     }
 
+    /// What food there is now that pays, and all of it, in bites. An eater
+    /// that takes whatever it comes to gets good bites in about this share.
+    /// None where the good food is not the same for everyone, because each
+    /// creature has a diet of its own.
+    pub fn good_left(&self) -> Option<(u64, u64)> {
+        if self.has_diet() {
+            return None;
+        }
+        let good = self.good_now();
+        let mut left = (0, 0);
+        for j in (0..self.fx.len()).filter(|&j| self.famount[j] > 0) {
+            let bites = self.famount[j] as u64;
+            left.1 += bites;
+            if (self.ftype[j] == self.good_for(good, j)) != self.miscued(j) {
+                left.0 += bites;
+            }
+        }
+        Some(left)
+    }
+
     /// Give the creature in a slot its diet, from the diet genes at the
     /// end of its genome. Call when it is born. Does nothing in a world
     /// without diets.

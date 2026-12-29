@@ -12,7 +12,6 @@
 //! The arrays are NumPy `.npy` files, which any language reads, beside a
 //! `layout.json` that says what each axis and each column is.
 
-use crate::learners;
 use em_engine::body::ACT;
 use em_engine::brain::Lesion;
 use em_engine::config::ENGINE_VERSION;
@@ -94,13 +93,8 @@ fn array(name: &str, dtype: &str, shape: &[usize], what: &str) -> Value {
 /// Live one generation, or one epoch of an ecological run, again and
 /// write it to `out`. Returns the JSON reply of `em record` and its text.
 pub fn record(dir: &Path, seed: u32, out: &Path, o: &RecordOpt) -> Result<(Value, String), String> {
-    let (cfg, mut run, checkpoint) = learners::restore(dir, seed, None, o.generation)?;
-    // A checkpoint also holds the genomes of predators that evolve and, in
-    // ecological mode, the whole world as it stood.
-    let saved = store::read_checkpoint(&checkpoint, &run.hash, seed)?;
-    if !saved.eco.is_empty() {
-        run.restore_eco(&saved.eco)?;
-    }
+    let (mut run, checkpoint) = runner::at_checkpoint(dir, seed, o.generation)?;
+    let cfg = run.cfg.clone();
     let ecological = cfg.ecological();
     let l = run.brain.layout().clone();
     let lesion = match o.lesion.as_str() {
@@ -354,10 +348,10 @@ pub fn record(dir: &Path, seed: u32, out: &Path, o: &RecordOpt) -> Result<(Value
 
     // The life against the run's own log of this generation, if it has one.
     let stats = run.stats((0.0, 0.0), None, None);
-    let logged = store::read_cols(&runner::seed_dir(dir, seed).join("generations.parquet"), &["survivors", "mean_good_bites", "mean_bad_bites", "foraging"]).ok().filter(|c| c[0].len() > run.gen as usize).map(|c| [c[0][run.gen as usize], c[1][run.gen as usize], c[2][run.gen as usize], c[3][run.gen as usize]]);
-    let lived = [stats.survivors as f64, stats.mean_good_bites, stats.mean_bad_bites, stats.foraging];
+    let logged = runner::logged_life(dir, seed, run.gen).ok().flatten();
+    let lived = runner::life_of(&run);
     let matches = match (&logged, &lesion) {
-        (Some(log), Lesion::None) => Some(log.iter().zip(&lived).all(|(a, b)| a.to_bits() == b.to_bits())),
+        (Some(log), Lesion::None) => Some(runner::same_life(log, &lived)),
         _ => None,
     };
     if matches == Some(false) {

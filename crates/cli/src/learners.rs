@@ -134,10 +134,7 @@ pub fn keep_predators(cfg: &Config, run: &mut Run, checkpoint: &Path, seed: u32)
     })
 }
 
-/// The generation a checkpoint file holds, from its name (gen-000100.ckpt).
-pub(crate) fn checkpoint_gen(p: &Path) -> Option<u32> {
-    p.file_stem()?.to_str()?.strip_prefix("gen-")?.parse().ok()
-}
+pub(crate) use em_engine::store::checkpoint_gen;
 
 /// The generations at which a seed has a checkpoint, in order.
 pub fn checkpoint_gens(dir: &Path, seed: u32) -> Vec<u32> {

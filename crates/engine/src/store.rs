@@ -536,6 +536,11 @@ pub fn read_checkpoint(path: &Path, hash: &ConfigHash, seed: u32) -> Res<Checkpo
     Ok(c)
 }
 
+/// The generation a checkpoint file holds, from its name (gen-000100.ckpt).
+pub fn checkpoint_gen(p: &Path) -> Option<u32> {
+    p.file_stem()?.to_str()?.strip_prefix("gen-")?.parse().ok()
+}
+
 /// Checkpoint files in a seed folder, oldest first.
 pub fn list_checkpoints(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(dir.join("checkpoints"))

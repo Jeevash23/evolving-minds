@@ -431,6 +431,26 @@ pub fn title<'a>(folder: &'a str, label: &'a Label) -> &'a str {
     }
 }
 
+/// The generations of a seed that have a replay and those that have a
+/// checkpoint, in order.
+pub fn kept(seed_dir: &Path) -> (Vec<u32>, Vec<u32>) {
+    let of = |folder: &str, end: &str| {
+        let mut v: Vec<u32> = std::fs::read_dir(seed_dir.join(folder)).map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_prefix("gen-")?.strip_suffix(end)?.parse().ok()).collect()).unwrap_or_default();
+        v.sort_unstable();
+        v
+    };
+    (of("replays", ".emr"), of("checkpoints", ".ckpt"))
+}
+
+/// The generations the instrument can show, in order, each with whether it
+/// has to be lived again from a checkpoint. A replay is taken where there
+/// is one, because it is checked at every tick.
+pub fn moments(replays: &[u32], checkpoints: &[u32]) -> Vec<(u32, bool)> {
+    let mut all: Vec<(u32, bool)> = replays.iter().map(|&g| (g, false)).chain(checkpoints.iter().filter(|g| !replays.contains(g)).map(|&g| (g, true))).collect();
+    all.sort_unstable();
+    all
+}
+
 impl RunInfo {
     /// (generations done, generations wanted) summed over seeds.
     pub fn progress(&self) -> (u64, u64) {
@@ -449,8 +469,9 @@ pub struct SeedData {
     pub seed: u32,
     /// One vector per entry of `SERIES`, one value per generation.
     pub series: Vec<Vec<f64>>,
-    /// Generations that have a replay file.
+    /// Generations that have a replay file, and those with a checkpoint.
     pub replays: Vec<u32>,
+    pub checkpoints: Vec<u32>,
     /// What is wrong with its log, if it cannot be read.
     pub fault: Option<String>,
 }
@@ -767,11 +788,8 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
             // A seed with no log yet is waiting, which is no fault.
             Err(_) => (vec![Vec::new(); names.len()], store::log_fault(&sdir)),
         };
-        let mut replays: Vec<u32> = std::fs::read_dir(sdir.join("replays"))
-            .map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_prefix("gen-")?.strip_suffix(".emr")?.parse().ok()).collect())
-            .unwrap_or_default();
-        replays.sort_unstable();
-        seeds.push(SeedData { seed, series, replays, fault });
+        let (replays, checkpoints) = kept(&sdir);
+        seeds.push(SeedData { seed, series, replays, checkpoints, fault });
     }
     // The openness panel takes longer than all the rest, so it comes
     // after: see `add_openness`.
@@ -984,7 +1002,7 @@ mod tests {
     /// quartiles, and a seed that did not measure a generation is left out.
     #[test]
     fn seeds_are_summed_up() {
-        let seed = |k: u32, v: Vec<f64>| SeedData { seed: k, series: vec![v], replays: Vec::new(), fault: None };
+        let seed = |k: u32, v: Vec<f64>| SeedData { seed: k, series: vec![v], replays: Vec::new(), checkpoints: Vec::new(), fault: None };
         let few = [seed(0, vec![1.0, 2.0]), seed(1, vec![3.0, f64::NAN]), seed(2, vec![8.0])];
         let (mean, none) = summary(&few, 1, 3);
         assert_eq!(mean[0][..2], [4.0, 2.0]);
@@ -996,6 +1014,14 @@ mod tests {
         assert_eq!((median[0][0], s.half[0][0], s.half[1][0], s.all[0][0], s.all[1][0]), (4.0, 2.0, 6.0, 0.0, 8.0));
         assert_eq!((median[0][1], s.half[0][1], s.half[1][1]), (100.0, 100.0, 100.0));
         assert_eq!(quantile(&[1.0, 2.0], 0.25), 1.25);
+    }
+
+    /// A generation with both a replay and a checkpoint is shown from the
+    /// replay, and the generation after the last from its checkpoint.
+    #[test]
+    fn replays_come_before_checkpoints() {
+        assert_eq!(moments(&[0, 20], &[10, 20, 30, 40]), [(0, false), (10, true), (20, false), (30, true), (40, true)]);
+        assert!(moments(&[], &[]).is_empty());
     }
 
     /// Folders beside the runs are listed with how many runs they hold at

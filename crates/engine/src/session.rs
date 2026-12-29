@@ -2,7 +2,8 @@
 //!
 //! A session holds one generation of one run and can move to any tick of
 //! it. It opens from a replay file (then every tick is checked against the
-//! hashes recorded by the original run) or live from a config.
+//! hashes recorded by the original run), from a checkpoint (then the life
+//! as a whole is checked against the log of the run) or live from a config.
 //!
 //! Interventions are first-class. Each one is stamped with its tick, kept
 //! in a list and appended to a log file. Moving back in time and forward
@@ -13,6 +14,7 @@
 use crate::body::ACT;
 use crate::config::Config;
 use crate::evolve::Run;
+use crate::runner::{self, Life};
 use crate::store::{self, err, Res};
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -69,6 +71,18 @@ impl Trace {
     }
 }
 
+/// One bite of one creature. `tick` is the first one at which it shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bite {
+    pub tick: u32,
+    /// The creature's slot or, in an ecological run, its identity.
+    pub who: i64,
+    pub good: bool,
+}
+
+/// A share of good bites is given only over this many bites or more.
+pub const FEW_BITES: u64 = 10;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Check {
     /// No recorded hashes to compare with (a live session).
@@ -79,6 +93,26 @@ pub enum Check {
     Diverged(u32),
     /// Interventions were made, so this is a new branch from this tick.
     Branch(u32),
+    /// Lived again from a checkpoint, which holds no hashes. The life as a
+    /// whole is held against the run's own log of that generation.
+    Relived(Against),
+}
+
+/// How a life lived again from a checkpoint compares with the run's log.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Against {
+    /// The life has not been lived to its end yet.
+    NotYet,
+    /// Survivors, bites and foraging are the same to the last bit.
+    Same,
+    Differs,
+    /// The log does not have this generation. It is the one after the last.
+    NotLogged,
+    /// The log cannot be read.
+    NoLog,
+    /// The run was made on a graphics card and is lived here on the
+    /// processor, where rounding differs, so the two are not compared.
+    OtherBackend,
 }
 
 pub struct Session {
@@ -91,14 +125,24 @@ pub struct Session {
     /// Living creatures and mean energy at each tick visited so far.
     pub alive_hist: Vec<u32>,
     pub energy_hist: Vec<f32>,
+    /// All bites up to each tick visited, [good, bad], and the share of the
+    /// food there that is good, where the world has one good food for all.
+    pub bites_hist: Vec<[u64; 2]>,
+    pub food_hist: Vec<Option<f32>>,
+    /// Every bite up to the last tick visited, by who took it.
+    pub bites: Vec<Bite>,
     pub watch: Option<usize>,
     pub trace: Trace,
     log: Option<PathBuf>,
+    /// For a life from a checkpoint: how it compares with the log, and what
+    /// the log says of it.
+    relived: Option<Against>,
+    logged: Option<Life>,
 }
 
 impl Session {
     fn start(run: Run, source: String, digests: Vec<u64>, log: Option<PathBuf>) -> Session {
-        let mut s = Session { run, source, digests, diverged: None, interventions: Vec::new(), keyframes: Vec::new(), alive_hist: Vec::new(), energy_hist: Vec::new(), watch: None, trace: Trace::default(), log };
+        let mut s = Session { run, source, digests, diverged: None, interventions: Vec::new(), keyframes: Vec::new(), alive_hist: Vec::new(), energy_hist: Vec::new(), bites_hist: Vec::new(), food_hist: Vec::new(), bites: Vec::new(), watch: None, trace: Trace::default(), log, relived: None, logged: None };
         s.run.begin_generation();
         s.reset_history();
         s.log_line(&serde_json::json!({
@@ -121,6 +165,30 @@ impl Session {
         Ok(Self::start(run, path.display().to_string(), digests, log))
     }
 
+    /// The population of a checkpoint, about to live that generation as the
+    /// run did. It is how a generation with no replay is looked at, such as
+    /// the one after the last, which only the checkpoint holds.
+    pub fn from_checkpoint(dir: &Path, seed: u32, generation: Option<u32>, log: Option<PathBuf>) -> Res<Session> {
+        let (run, path) = runner::at_checkpoint(dir, seed, generation)?;
+        let (against, logged) = if run.cfg.brain.backend == "gpu" {
+            (Against::OtherBackend, None)
+        } else {
+            match runner::logged_life(dir, seed, run.gen) {
+                Ok(Some(life)) => (Against::NotYet, Some(life)),
+                Ok(None) => (Against::NotLogged, None),
+                Err(_) => (Against::NoLog, None),
+            }
+        };
+        let mut s = Self::start(run, path.display().to_string(), Vec::new(), log);
+        (s.relived, s.logged) = (Some(against), logged);
+        Ok(s)
+    }
+
+    /// Whether this life is lived again from a checkpoint.
+    pub fn is_relived(&self) -> bool {
+        self.relived.is_some()
+    }
+
     pub fn live(cfg: Config, seed: u32, log: Option<PathBuf>) -> Res<Session> {
         cfg.validate()?;
         let mut cfg = cfg;
@@ -130,12 +198,19 @@ impl Session {
 
     fn reset_history(&mut self) {
         self.keyframes.clear();
-        self.alive_hist.clear();
-        self.energy_hist.clear();
+        self.clear_history();
         self.diverged = None;
         self.trace.rows.clear();
         self.trace.first_tick = 0;
         self.arrive();
+    }
+
+    fn clear_history(&mut self) {
+        self.alive_hist.clear();
+        self.energy_hist.clear();
+        self.bites_hist.clear();
+        self.food_hist.clear();
+        self.bites.clear();
     }
 
     pub fn tick(&self) -> u32 {
@@ -150,6 +225,8 @@ impl Session {
             Check::Branch(i.tick)
         } else if let Some(t) = self.diverged {
             Check::Diverged(t)
+        } else if let Some(against) = self.relived {
+            Check::Relived(against)
         } else if self.digests.is_empty() {
             Check::None
         } else {
@@ -165,6 +242,8 @@ impl Session {
         if self.alive_hist.len() == t as usize {
             self.alive_hist.push(w.live.len() as u32);
             self.energy_hist.push((w.total_energy() as f64 / crate::config::MICRO / w.live.len().max(1) as f64) as f32);
+            self.bites_hist.push(w.eaten);
+            self.food_hist.push(w.good_left().filter(|f| f.1 > 0).map(|f| (f.0 as f64 / f.1 as f64) as f32));
         }
         if t % KEYFRAME_EVERY == 0 && !self.keyframes.iter().any(|k| k.tick == t) {
             let eco = self.run.eco.clone().map(|e| (self.run.genomes.clone(), e, self.run.roots.clone()));
@@ -225,19 +304,59 @@ impl Session {
         }
     }
 
+    /// Who is in a slot now: the slot itself or, in an ecological run, the
+    /// identity of the creature living there.
+    pub fn who(&self, slot: usize) -> i64 {
+        self.run.eco.as_ref().map_or(slot as i64, |e| e.ids[slot])
+    }
+
+    /// The ticks of this life at which another food becomes the good one.
+    pub fn changes(&self) -> Vec<u32> {
+        let w = &self.run.world;
+        if w.has_diet() && !w.diet_in_world() {
+            return Vec::new();
+        }
+        (1..self.lifetime()).filter(|&t| w.good_at(t) != w.good_at(t - 1)).collect()
+    }
+
+    /// The share of good ones among all bites of the last `window` ticks
+    /// before tick `t`. The window never reaches back past a change of the
+    /// good food. None where there were too few bites to give a share.
+    pub fn good_share(&self, t: u32, window: u32, changes: &[u32]) -> Option<f32> {
+        let from = changes.iter().rev().find(|&&c| c < t).copied().unwrap_or(0).max(t.saturating_sub(window));
+        let (a, b) = (self.bites_hist.get(from as usize)?, self.bites_hist.get(t as usize)?);
+        let (good, bad) = (b[0] - a[0], b[1] - a[1]);
+        (good + bad >= FEW_BITES).then(|| (good as f64 / (good + bad) as f64) as f32)
+    }
+
     /// Advance one tick. Returns false at the end of the lifetime.
     pub fn step(&mut self) -> bool {
         if self.tick() >= self.lifetime() {
             return false;
         }
+        // On a tick visited for the first time, who bites what is kept.
+        let fresh = self.alive_hist.len() == self.tick() as usize + 1;
+        let w = &self.run.world;
+        let before: Vec<(u32, u32)> = if fresh { w.good_bites.iter().copied().zip(w.bad_bites.iter().copied()).collect() } else { Vec::new() };
         self.run.step();
         let t = self.tick();
+        for (i, (good, bad)) in before.into_iter().enumerate() {
+            // A slot that was filled again in this tick starts from nought.
+            let (g, b) = (self.run.world.good_bites[i], self.run.world.bad_bites[i]);
+            if g > good || b > bad {
+                self.bites.push(Bite { tick: t, who: self.who(i), good: g > good });
+            }
+        }
         if self.interventions.is_empty() && self.diverged.is_none() {
             if let Some(&d) = self.digests.get(t as usize - 1) {
                 if d != self.run.world.digest() {
                     self.diverged = Some(t);
                 }
             }
+        }
+        if self.relived == Some(Against::NotYet) && self.interventions.is_empty() && t == self.lifetime() {
+            let same = self.logged.is_some_and(|l| runner::same_life(&l, &runner::life_of(&self.run)));
+            self.relived = Some(if same { Against::Same } else { Against::Differs });
         }
         self.push_trace();
         self.arrive();
@@ -321,6 +440,9 @@ impl Session {
         self.keyframes.retain(|k| k.tick <= t);
         self.alive_hist.truncate(t as usize + 1);
         self.energy_hist.truncate(t as usize + 1);
+        self.bites_hist.truncate(t as usize + 1);
+        self.food_hist.truncate(t as usize + 1);
+        self.bites.retain(|b| b.tick <= t);
     }
 
     /// Live the rest of this life, breed, and start the next generation.
@@ -336,6 +458,7 @@ impl Session {
         }
         self.interventions.clear();
         self.digests.clear();
+        (self.relived, self.logged) = (None, None);
         self.run.begin_generation();
         self.reset_history();
         self.log_line(&serde_json::json!({ "kind": "generation", "generation": self.run.gen }));
@@ -373,8 +496,7 @@ impl Session {
         self.forget_future(0);
         self.keyframes.clear();
         self.run.begin_generation();
-        self.alive_hist.clear();
-        self.energy_hist.clear();
+        self.clear_history();
         self.arrive();
         self.rebuild(t);
         Ok(self.interventions.len())

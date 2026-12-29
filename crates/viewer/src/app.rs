@@ -7,7 +7,7 @@ use crate::draw::{alpha, mix, Canvas, Color, Font};
 use crate::theme::Theme;
 use em_engine::body::{ACT, INSIDE};
 use em_engine::config::MICRO;
-use em_engine::session::{Action, Check, Session, TRACE_HEAD};
+use em_engine::session::{Action, Against, Check, Session, TRACE_HEAD};
 
 const SPEEDS: [f32; 10] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0];
 
@@ -38,8 +38,9 @@ const COMMANDS: [(&str, &str); 20] = [
 const KEYS: &str = "Space play   ← → step   B select   K knock out   V view   ? all keys";
 
 /// Every key of the instrument, for the ? card, by what it is about.
-pub const HELP: [(&str, &[(&str, &str)]); 4] = [
-    ("Time", &[("Space", "play or pause"), ("Left, Right", "one tick. Shift 10, Ctrl 100"), ("Home, End", "the first and the last tick"), ("[ and ]", "slower and faster"), ("m", "bookmark this tick"), (", and .", "the bookmark before and after"), ("PgUp, PgDn", "the replay before and after"), ("n", "live on into the next generation")]),
+pub const HELP: [(&str, &[(&str, &str)]); 5] = [
+    ("Time", &[("Space", "play or pause"), ("Left, Right", "one tick. Shift 10, Ctrl 100"), ("Home, End", "the first and the last tick"), ("[ and ]", "slower and faster"), ("m", "bookmark this tick"), (", and .", "the bookmark before and after"), ("PgUp, PgDn", "the kept generation before and after"), ("n", "live on into the next generation")]),
+    ("Good bites on the timeline", &[("good bites", "share that paid, over a twentieth of a life"), ("good food", "share of the food there that pays"), ("chosen", "its own bites, good above, bad below")]),
     ("Creature and brain", &[("click, Tab", "choose a creature or a predator"), ("b", "the creature with most energy"), ("Up, Down", "choose a unit of its brain"), ("k", "knock the unit out, or restore it"), ("Esc", "let the unit go, then the creature")]),
     ("World", &[("f", "drop food at the mouse"), ("1 to 4", "which food to drop"), ("c", "take back every intervention")]),
     ("View", &[("v", "whole world, follow, or ride along"), ("3", "flat, or in three dimensions"), ("wheel, z", "zoom, and back to no zoom"), ("a d w s", "turn and tilt the 3D view"), ("r, t", "vision rays, trail"), ("l", "colour by lineage or by energy"), (":", "type a command")]),
@@ -188,6 +189,15 @@ pub struct App {
     /// The predator the inspector shows, by slot. A creature and a
     /// predator are never both chosen.
     pub hunter: Option<usize>,
+}
+
+/// Below this height the timeline leaves out the lane of energy.
+const SHORT: f32 = 640.0;
+
+/// The ticks that a share of good bites is taken over: a twentieth of the
+/// life, and not so few that hardly a bite falls in them.
+fn bite_window(life: u32) -> u32 {
+    (life / 20).clamp(10, 100)
 }
 
 const FLAT: f32 = std::f32::consts::FRAC_PI_2;
@@ -868,7 +878,7 @@ impl App {
     /// canvas and sets its offset.
     pub fn draw(&mut self, c: &mut Canvas, w: f32, h: f32) {
         self.unit_hits.clear();
-        let (bar, foot, time_h) = (40.0, 30.0, 108.0);
+        let (bar, foot, time_h) = (40.0, 30.0, if h < SHORT { 118.0 } else { 152.0 });
         let side = (h - bar - foot - time_h).min(w * 0.56).max(100.0);
         self.world_rect = Rect { x: 0.0, y: bar, w: side, h: side };
         let t = c.t;
@@ -923,7 +933,19 @@ impl App {
         let (text, col) = match s.check() {
             Check::Verified => ("Replay verified".to_string(), t.success),
             Check::Diverged(at) => (format!("Diverged at tick {at}"), t.danger),
+            Check::Branch(at) if s.is_relived() => (format!("Relived, branch from tick {at}"), t.mark),
             Check::Branch(at) => (format!("Branch from tick {at}"), t.mark),
+            Check::Relived(how) => {
+                let (said, col) = match how {
+                    Against::Same => ("matches the log", t.success),
+                    Against::Differs => ("differs from the log", t.danger),
+                    Against::NotLogged => ("not in the log", t.text2),
+                    Against::NoLog => ("the log cannot be read", t.warning),
+                    Against::OtherBackend => ("not checked", t.warning),
+                    Against::NotYet => ("not checked yet", t.text2),
+                };
+                (format!("Relived, {said}"), col)
+            }
             Check::None => ("Live".to_string(), t.accent),
         };
         let text = text.to_uppercase();
@@ -1979,11 +2001,15 @@ impl App {
         let life = s.lifetime().max(1) as f32;
         c.rect(r.x, r.y, r.w, r.h, t.surface);
         c.rect(r.x, r.y, r.w, 1.0, t.border);
-        let label_w = 104.0;
+        let label_w = 144.0;
         let plot = Rect { x: r.x + label_w, y: r.y + 8.0, w: r.w - label_w - 16.0, h: r.h - 14.0 };
         self.time_rect = plot;
         let tx = |tick: f32| plot.x + plot.w * tick / life;
-        let lane = (plot.h - c.ch - 6.0) / 2.0;
+        // Two lanes of what there is and one of how well it is chosen, which
+        // is as tall as both.
+        let short = r.h < 130.0;
+        let choice = 50.0;
+        let lane = (plot.h - c.ch - 6.0 - choice) / if short { 1.0 } else { 2.0 };
         // Early and late phase, marked with the cue that is good in each.
         let world = &s.run.world;
         let split = tx(world.early_ticks as f32);
@@ -1991,13 +2017,13 @@ impl App {
         c.rect(split, plot.y - 4.0, plot.x + plot.w - split, 2.0, t.cue[world.good_late as usize % 4]);
         let series: [(&str, Vec<f32>, Color); 2] = [("alive", s.alive_hist.iter().map(|&v| v as f32).collect(), t.text), ("mean energy", s.energy_hist.clone(), t.text3)];
         let now = s.tick() as usize;
-        for (k, (name, v, col)) in series.iter().enumerate() {
+        for (k, (name, v, col)) in series.iter().enumerate().take(if short { 1 } else { 2 }) {
             let y0 = plot.y + k as f32 * lane;
             c.rect(plot.x, y0, plot.w, lane - 4.0, t.well);
             let top = v.iter().copied().fold(1e-6f32, f32::max);
             c.label(r.x + 16.0, y0, name, Font::UiSmall, t.text2);
             if let Some(&cur) = v.get(now) {
-                c.text(r.x + 16.0, y0 + c.ch - 2.0, &if k == 0 { format!("{cur:.0}") } else { format!("{cur:.2}") }, *col);
+                c.text_right(plot.x - 8.0, y0, &if k == 0 { format!("{cur:.0}") } else { format!("{cur:.2}") }, *col);
             }
             let step = (v.len() as f32 / plot.w).ceil().max(1.0) as usize;
             let pt = |j: usize| (tx(j as f32), y0 + lane - 7.0 - (lane - 12.0) * v[j] / top);
@@ -2007,6 +2033,8 @@ impl App {
                 j += step;
             }
         }
+        self.draw_choice(c, Rect { y: plot.y + plot.h - c.ch - 6.0 - choice, h: choice - 4.0, ..plot }, r.x + 16.0);
+        let s = &self.s;
         // Tick axis.
         let ay = plot.y + plot.h - c.ch;
         let every = [50.0, 100.0, 250.0, 500.0, 1000.0, 5000.0].into_iter().find(|e| life / e <= 12.0).unwrap_or(10000.0);
@@ -2037,6 +2065,63 @@ impl App {
         let tagx = (x + 6.0).min(plot.x + plot.w - tw);
         c.rect(tagx, ay - 1.0, tw, c.ch, t.mark);
         c.label(tagx + 5.0, ay - 1.0, &tag, Font::MonoSmall, t.well);
+    }
+
+    /// Learning within a life: the share of good ones among the bites of
+    /// everyone, from none to all, beside the share of the food there that
+    /// is good. Someone who takes whatever comes stays on that thin line.
+    /// Each bite of the chosen creature is a dot, at the top if it was good
+    /// and at the foot if it was bad.
+    fn draw_choice(&self, c: &mut Canvas, r: Rect, x: f32) {
+        let t = c.t;
+        let s = &self.s;
+        let (life, now) = (s.lifetime(), s.tick());
+        c.rect(r.x, r.y, r.w, r.h, t.well);
+        let tx = |tick: f32| r.x + r.w * tick / life.max(1) as f32;
+        let (top, foot) = (r.y + 6.0, r.y + r.h - 6.0);
+        let py = |share: f32| foot - (foot - top) * share;
+        for share in [0.0, 1.0] {
+            c.rect(r.x, py(share), r.w, 1.0, alpha(t.border, 0.8));
+        }
+        let changes = s.changes();
+        for &at in &changes {
+            // The good food is another one from here on.
+            c.rect(tx(at as f32), r.y, 1.0, r.h, t.border_strong);
+        }
+        let window = bite_window(life);
+        let step = (life as f32 / r.w).ceil().max(1.0) as usize;
+        let line = |c: &mut Canvas, of: &dyn Fn(u32) -> Option<f32>, width: f32, col: Color| {
+            let mut last: Option<(f32, f32)> = None;
+            for tick in (0..s.bites_hist.len() as u32).step_by(step) {
+                let p = of(tick).map(|v| (tx(tick as f32), py(v)));
+                if let Some((a, b)) = last.zip(p) {
+                    c.line(a, b, width, col);
+                }
+                last = p;
+            }
+        };
+        line(c, &|tick| s.food_hist[tick as usize], 1.0, alpha(t.text3, 0.75));
+        line(c, &|tick| s.good_share(tick, window, &changes), 1.5, t.text);
+        let pct = |v: Option<f32>| v.map_or("–".to_string(), |v| format!("{:.0}%", 100.0 * v));
+        // What the lines are, with their values at this tick.
+        let (y0, row) = (r.y - 1.0, c.ch - 1.0);
+        let right = r.x - 8.0;
+        c.label(x, y0, "good bites", Font::UiSmall, t.text2);
+        c.text_right(right, y0, &pct(s.good_share(now, window, &changes)), t.text);
+        c.label(x, y0 + row, "good food", Font::UiSmall, t.text3);
+        c.text_right(right, y0 + row, &pct(s.food_hist.get(now as usize).copied().flatten()), t.text3);
+        if let Some(who) = s.watch.map(|slot| s.who(slot)) {
+            let (mut good, mut all) = (0, 0);
+            for b in s.bites.iter().filter(|b| b.who == who) {
+                c.disc(tx(b.tick as f32), py(b.good as u8 as f32), 2.3, if b.tick <= now { t.mark } else { alpha(t.mark, 0.4) });
+                if b.tick <= now {
+                    good += b.good as u32;
+                    all += 1;
+                }
+            }
+            c.label(x, y0 + 2.0 * row, "chosen", Font::UiSmall, t.mark);
+            c.text_right(right, y0 + 2.0 * row, &format!("{good} of {all}"), t.mark);
+        }
     }
 
     fn draw_footer(&self, c: &mut Canvas, r: Rect) {

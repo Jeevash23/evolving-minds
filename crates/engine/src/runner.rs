@@ -441,6 +441,57 @@ pub fn write_label(run_dir: &Path, label: &Label) -> Res<()> {
     write_json(&run_dir.join("label.json"), label)
 }
 
+/// A population at one of its checkpoints, about to live that generation as
+/// the run did: its genomes, its predators and, in an ecological run, the
+/// whole world as it stood. Without a generation it is the latest. Returns
+/// the checkpoint's file as well.
+pub fn at_checkpoint(dir: &Path, seed: u32, generation: Option<u32>) -> Res<(Run, PathBuf)> {
+    let (cfg, _) = load_run(dir)?;
+    let mut all = store::list_checkpoints(&seed_dir(dir, seed));
+    let path = match generation {
+        None => all.pop().ok_or(format!("seed {seed}: no checkpoint yet"))?,
+        Some(g) => all.iter().find(|p| store::checkpoint_gen(p) == Some(g)).cloned().ok_or_else(|| {
+            let have: Vec<String> = all.iter().filter_map(|p| store::checkpoint_gen(p)).map(|g| g.to_string()).collect();
+            format!("seed {seed}: no checkpoint at generation {g} (there are {})", if have.is_empty() { "none".into() } else { have.join(", ") })
+        })?,
+    };
+    let mut run = Run::new(Arc::new(cfg), seed);
+    let c = store::read_checkpoint(&path, &run.hash, seed)?;
+    if generation.is_some_and(|g| g != c.gen) {
+        return err(path.display(), format!("holds generation {}, not {}", c.gen, generation.unwrap_or(0)));
+    }
+    run.restore(c.gen, c.genomes, c.parents, c.roots, c.good_early, c.good_late);
+    // Behind a barrier, each creature starts its life on its parent's side.
+    run.restore_sides(&c.eco)?;
+    if !c.eco.is_empty() {
+        run.restore_eco(&c.eco)?;
+    }
+    Ok((run, path))
+}
+
+/// What a life is held against when it is lived again: survivors, good and
+/// bad bites a creature, and foraging.
+pub type Life = [f64; 4];
+
+/// The life a run has just lived, to its end.
+pub fn life_of(run: &Run) -> Life {
+    let s = run.stats((0.0, 0.0), None, None);
+    [s.survivors as f64, s.mean_good_bites, s.mean_bad_bites, s.foraging]
+}
+
+/// The same from the run's own log of a generation. None if the log does
+/// not go that far, as with the generation after the last.
+pub fn logged_life(dir: &Path, seed: u32, generation: u32) -> Res<Option<Life>> {
+    let c = store::read_cols(&seed_dir(dir, seed).join("generations.parquet"), &["survivors", "mean_good_bites", "mean_bad_bites", "foraging"])?;
+    let g = generation as usize;
+    Ok((c[0].len() > g).then(|| [c[0][g], c[1][g], c[2][g], c[3][g]]))
+}
+
+/// Whether two lives are the same to the last bit.
+pub fn same_life(a: &Life, b: &Life) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
+}
+
 /// A population counts as a learner when the learning index its run logged
 /// is above this, and as learning the wrong way round below minus this.
 pub const LEARNER_INDEX: f64 = 0.1;

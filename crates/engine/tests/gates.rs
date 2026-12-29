@@ -10,7 +10,7 @@
 
 use em_engine::config::{Config, ARCHITECTURES};
 use em_engine::runner::{self, Options};
-use em_engine::session::{Action, Check, Session};
+use em_engine::session::{Action, Against, Check, Session};
 use em_engine::{probe, store, Run};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -239,6 +239,104 @@ fn evolving_predators_and_ecological_replays_reproduce() {
     assert_eq!(s.run.world.digest(), at_60, "scrubbing an ecological replay must be exact");
     let _ = std::fs::remove_dir_all(&a);
     let _ = std::fs::remove_dir_all(&b);
+}
+
+/// A life lived again from a checkpoint is the one the run lived. It is
+/// checked against the log where the log has it, and says so where not.
+#[test]
+fn a_life_from_a_checkpoint_is_held_against_the_log() {
+    let mut hunted = eco();
+    hunted.name = "gate-relive-eco".into();
+    hunted.body.social_vision = true;
+    hunted.predators.count = 4;
+    hunted.predators.evolved = true;
+    hunted.log.replay_every = 3;
+    let mut plain = small("recurrent");
+    plain.log.checkpoint_every = 2;
+    plain.log.replay_every = 2;
+    for cfg in [plain, hunted] {
+        let out = tmp(&format!("relive-{}", cfg.name));
+        let (last, every) = (cfg.generations, cfg.log.checkpoint_every);
+        let (dir, _) = runner::run_all(cfg, &out, &[0, 1], &Options::default()).unwrap();
+        let sdir = runner::seed_dir(&dir, 0);
+        for gen in [every, 2 * every] {
+            let mut s = Session::from_checkpoint(&dir, 0, Some(gen), None).unwrap();
+            assert!(s.is_relived() && s.run.gen == gen);
+            assert_eq!(s.check(), Check::Relived(Against::NotYet));
+            s.seek(100);
+            let mut r = Session::from_replay(&store::replay_path(&sdir, gen), None).unwrap();
+            r.seek(100);
+            assert_eq!(s.run.world.digest(), r.run.world.digest(), "generation {gen} is another world than its replay");
+            s.seek(s.lifetime());
+            assert_eq!(s.check(), Check::Relived(Against::Same), "generation {gen}");
+            // An intervention makes it a branch, and taking it back undoes that.
+            s.seek(50);
+            s.intervene(Action::DropFood { x: 1.0, y: 1.0, cue: 0 });
+            assert_eq!(s.check(), Check::Branch(50));
+            s.clear_interventions();
+            assert_eq!(s.check(), Check::Relived(Against::Same));
+        }
+        // The one after the last is in the checkpoint only.
+        let mut s = Session::from_checkpoint(&dir, 0, None, None).unwrap();
+        s.seek(s.lifetime());
+        assert_eq!((s.run.gen, s.check()), (last, Check::Relived(Against::NotLogged)));
+        s.next_generation();
+        assert!(!s.is_relived() && s.check() == Check::None);
+        assert!(Session::from_checkpoint(&dir, 0, Some(1), None).err().unwrap().contains("no checkpoint at generation 1"));
+        // The log of another seed is not this life, and a broken one is said.
+        let log = sdir.join("generations.parquet");
+        std::fs::copy(runner::seed_dir(&dir, 1).join("generations.parquet"), &log).unwrap();
+        let mut s = Session::from_checkpoint(&dir, 0, Some(every), None).unwrap();
+        s.seek(s.lifetime());
+        assert_eq!(s.check(), Check::Relived(Against::Differs));
+        std::fs::write(&log, "no").unwrap();
+        assert_eq!(Session::from_checkpoint(&dir, 0, Some(every), None).unwrap().check(), Check::Relived(Against::NoLog));
+        let _ = std::fs::remove_dir_all(&out);
+    }
+}
+
+/// Every bite of a life is kept with who took it, also after going back in
+/// time, and the shares made from them are those of the counts.
+#[test]
+fn bites_are_kept_by_tick_and_by_creature() {
+    for cfg in [small("plastic"), eco()] {
+        let mut s = Session::live(cfg, 3, None).unwrap();
+        s.seek(120);
+        s.seek(40);
+        s.seek(s.lifetime());
+        let w = &s.run.world;
+        assert_eq!((s.bites_hist.len(), s.food_hist.len()), (s.lifetime() as usize + 1, s.lifetime() as usize + 1));
+        assert_eq!(s.bites_hist.last(), Some(&w.eaten));
+        assert!(w.eaten[0] > 50 && w.eaten[1] > 50, "too few bites to test with: {:?}", w.eaten);
+        for slot in w.live.iter().map(|&i| i as usize) {
+            let mine = |good| s.bites.iter().filter(|b| b.who == s.who(slot) && b.good == good).count() as u32;
+            assert_eq!((mine(true), mine(false)), (w.good_bites[slot], w.bad_bites[slot]), "slot {slot}");
+        }
+        let t = s.lifetime();
+        let (now, then) = (s.bites_hist[t as usize], s.bites_hist[t as usize - 60]);
+        let (good, bad) = (now[0] - then[0], now[1] - then[1]);
+        assert_eq!(s.good_share(t, 60, &[]), Some((good as f64 / (good + bad) as f64) as f32));
+        // Someone who takes whatever comes: all the food there, at the start.
+        let food = s.food_hist[0].unwrap();
+        assert!((0.3..0.7).contains(&food), "{food}");
+    }
+}
+
+/// Known counts of bites and a change of the good food at tick 40.
+#[test]
+fn a_share_of_bites_starts_again_when_the_good_food_changes() {
+    let mut cfg = small("reflex");
+    (cfg.lifetime_ticks, cfg.world.early_fraction, cfg.world.reliability) = (100, 0.4, 0.0);
+    let mut s = Session::live(cfg, 1, None).unwrap();
+    assert_ne!(s.run.world.good_early, s.run.world.good_late, "with no reliability the early food always lies");
+    let changes = s.changes();
+    assert_eq!(changes, [40]);
+    // Two good bites a tick up to the change, and two bad ones from then on.
+    s.bites_hist = (0..=100u64).map(|t| [2 * t.min(40), 2 * t.saturating_sub(40)]).collect();
+    let share = |t| s.good_share(t, 20, &changes);
+    assert_eq!((share(4), share(5), share(40)), (None, Some(1.0), Some(1.0)), "ten bites are the fewest");
+    assert_eq!((share(44), share(45), share(100)), (None, Some(0.0), Some(0.0)), "no bite from before the change counts");
+    assert_eq!(s.good_share(50, 20, &[]), Some(0.5), "without the change the window would mix them");
 }
 
 fn eco() -> Config {

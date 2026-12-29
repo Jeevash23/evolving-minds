@@ -19,7 +19,7 @@ use crate::draw::{alpha, id, mix, rgb, Canvas, Color, Font};
 use crate::theme::{self, Theme, DARK, LIGHT};
 use crate::tree::{Tree, TRUNK};
 use em_engine::runner;
-use em_engine::session::Session;
+use em_engine::session::{Against, Check, Session};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -224,7 +224,9 @@ pub struct Shell {
     pub run_dir: Option<PathBuf>,
     pub seed: Option<u32>,
     pub app: Option<App>,
-    replay: Option<PathBuf>,
+    /// What the instrument shows: the folder of its seed and the generation.
+    /// None for a world watched live.
+    place: Option<(PathBuf, u32)>,
     /// Write intervention logs and remember the theme. Off for screenshots.
     pub logging: bool,
     /// A screenshot was asked to rest the mouse somewhere (--hover).
@@ -386,7 +388,7 @@ impl Shell {
             run_dir: None,
             seed: None,
             app: None,
-            replay: None,
+            place: None,
             logging: true,
             pointing: false,
             log_to: None,
@@ -529,7 +531,8 @@ impl Shell {
 
     /// Go to a screen from the sidebar or an F key. A screen that is about
     /// one run opens the most recent run if none is open, and the
-    /// instrument opens that run's latest replay if it has nothing to show.
+    /// instrument opens the latest generation of that run if it has nothing
+    /// to show, or shows another run.
     fn nav(&mut self, screen: Screen) -> Result<String, String> {
         let needs_run = !matches!(screen, Screen::Runs | Screen::Launch);
         let mut note = String::new();
@@ -546,16 +549,23 @@ impl Shell {
                 }
             }
         }
-        if screen == Screen::Instrument && self.app.is_none() {
-            return self.open_latest_replay();
+        if screen == Screen::Instrument && (self.app.is_none() || self.shows_another_run()) {
+            return self.open_latest();
         }
         self.go(screen);
         Ok(note)
     }
 
-    /// Open the newest replay of the open run: the chosen seed if it has
-    /// one, otherwise the first seed that does.
-    fn open_latest_replay(&mut self) -> Result<String, String> {
+    /// Whether the instrument holds a run other than the open one.
+    fn shows_another_run(&self) -> bool {
+        let shown = self.place.as_ref().and_then(|p| p.0.parent()).filter(|d| d.join("manifest.json").is_file());
+        shown.zip(self.run_dir.as_deref()).is_some_and(|(a, b)| a != b)
+    }
+
+    /// Open the latest generation the open run kept, which for a finished
+    /// run is its final population: of the chosen seed if it has one, or
+    /// else of the first seed that does.
+    pub fn open_latest(&mut self) -> Result<String, String> {
         let dir = self.run_dir.clone().ok_or("no run open")?;
         let mut seeds: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("seed-"))).collect()).unwrap_or_default();
         seeds.sort();
@@ -564,16 +574,52 @@ impl Shell {
             seeds.sort_by_key(|p| *p != want);
         }
         for seed in seeds {
-            let mut replays: Vec<PathBuf> = std::fs::read_dir(seed.join("replays")).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "emr")).collect()).unwrap_or_default();
-            replays.sort();
-            if let Some(last) = replays.last() {
-                self.open_replay(last)?;
-                let app = self.app.as_ref().unwrap();
-                return Ok(format!("Opened the latest replay: seed {}, generation {}. Pick another by clicking a curve in Overview", app.s.run.seed, app.s.run.gen));
+            let (replays, checkpoints) = data::kept(&seed);
+            if let Some(&last) = data::moments(&replays, &checkpoints).last() {
+                return self.open_moment(&seed, last);
             }
         }
         self.go(Screen::Run);
-        Err("This run has no replays to look at. Set log.replay_every in its config, or use Watch live on the New run screen".into())
+        Err("This run has kept no generation to look at yet. The first comes with its first checkpoint. Watch live on New run shows a world at once".into())
+    }
+
+    /// Open one generation of a seed, from its replay or its checkpoint, and
+    /// say what it is.
+    fn open_moment(&mut self, seed_dir: &Path, (gen, relived): (u32, bool)) -> Result<String, String> {
+        let number = |s: &Session| format!("Seed {}, {} {}", s.run.seed, if s.run.eco.is_some() { "epoch" } else { "generation" }, s.run.gen);
+        if !relived {
+            self.open_replay(&em_engine::store::replay_path(seed_dir, gen))?;
+            return Ok(format!("{}, from its replay", number(&self.app.as_ref().unwrap().s)));
+        }
+        let run = seed_dir.parent().ok_or("this seed is in no run folder")?;
+        let seed = seed_dir.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("seed-")?.parse().ok()).ok_or("this is not the folder of a seed")?;
+        self.open_checkpoint(run, seed, Some(gen))?;
+        let s = &self.app.as_ref().unwrap().s;
+        let how = match s.check() {
+            Check::Relived(Against::Same) => "Its survivors, bites and foraging are those in the log of the run",
+            Check::Relived(Against::Differs) => return Err(format!("{}, relived from its checkpoint, is not the life the run logged", number(s))),
+            Check::Relived(Against::NotLogged) => "The log ends before it, so there is nothing to check it against",
+            Check::Relived(Against::NoLog) => "The log of this seed cannot be read, so it is not checked",
+            Check::Relived(Against::OtherBackend) => "The run was made on a graphics card, so it is not checked",
+            _ => "It is not checked",
+        };
+        Ok(format!("{}, relived from its checkpoint. {how}", number(s)))
+    }
+
+    /// Open the population of a checkpoint and live that generation again.
+    /// Without a generation it is the latest checkpoint of the seed.
+    pub fn open_checkpoint(&mut self, run: &Path, seed: u32, gen: Option<u32>) -> Result<(), String> {
+        let dir = runner::seed_dir(run, seed);
+        let gen = gen.or_else(|| data::kept(&dir).1.last().copied()).ok_or(format!("seed {seed} has no checkpoint yet"))?;
+        let path = em_engine::store::checkpoint_path(&dir, gen);
+        let log = self.log_to.clone().or_else(|| self.logging.then(|| PathBuf::from(format!("{}.interventions.jsonl", path.display()))));
+        let session = Session::from_checkpoint(run, seed, Some(gen), log)?;
+        self.seed = Some(seed);
+        self.run_dir = Some(run.to_path_buf());
+        self.app = Some(self.furnish(App::new(session)));
+        self.place = Some((dir, gen));
+        self.go(Screen::Instrument);
+        Ok(())
     }
 
     /// The label of a run as it stands now, counting a change made a
@@ -748,7 +794,7 @@ impl Shell {
     }
 
     /// Press keys from a script, for screenshots: names such as enter, esc,
-    /// up, down, left, right, space and delete, or text to type (an underscore is a space).
+    /// up, down, left, right, pgup, pgdn, space and delete, or text to type (an underscore is a space).
     pub fn script(&mut self, keys: &str) {
         for word in keys.split_whitespace() {
             match word {
@@ -760,13 +806,15 @@ impl Shell {
                 "right" => self.key(Key::Right, false, false),
                 "space" => self.key(Key::Char(' '), false, false),
                 "delete" => self.key(Key::Delete, false, false),
+                "pgup" => self.key(Key::PageUp, false, false),
+                "pgdn" => self.key(Key::PageDown, false, false),
                 "backspace" => self.key(Key::Backspace, false, false),
                 _ => word.chars().for_each(|ch| self.key(Key::Char(if ch == '_' { ' ' } else { ch }), false, false)),
             }
         }
     }
 
-    fn say(&mut self, msg: impl Into<String>) {
+    pub fn say(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
         self.can_undo = false;
         if !msg.is_empty() {
@@ -798,7 +846,8 @@ impl Shell {
         self.seed = Some(session.run.seed);
         self.run_dir = path.ancestors().nth(3).filter(|d| d.join("manifest.json").is_file()).map(Path::to_path_buf).or(self.run_dir.take());
         self.app = Some(self.furnish(App::new(session)));
-        self.replay = Some(path.to_path_buf());
+        let gen = self.app.as_ref().unwrap().s.run.gen;
+        self.place = path.ancestors().nth(2).map(|d| (d.to_path_buf(), gen));
         self.go(Screen::Instrument);
         Ok(())
     }
@@ -806,26 +855,23 @@ impl Shell {
     pub fn open_live(&mut self, cfg: em_engine::Config, seed: u32) -> Result<(), String> {
         let log = self.log_to.clone().or_else(|| self.logging.then(|| self.root.join("live-interventions.jsonl")));
         self.app = Some(self.furnish(App::new(Session::live(cfg, seed, log)?)));
-        self.replay = None;
+        self.place = None;
         self.go(Screen::Instrument);
         Ok(())
     }
 
-    /// Move to the previous or next replay of the same seed.
-    fn step_replay(&mut self, step: i32) {
-        let Some(path) = self.replay.clone() else { return };
-        let Some(dir) = path.parent() else { return };
-        let mut all: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "emr")).collect()).unwrap_or_default();
-        all.sort();
-        let Some(at) = all.iter().position(|p| *p == path) else { return };
-        let to = at as i32 + step;
-        if to >= 0 && (to as usize) < all.len() {
-            if let Err(e) = self.open_replay(&all[to as usize]) {
-                self.say(format!("! {e}"));
-            }
-        } else {
-            self.say("No more replays that way for this seed");
-        }
+    /// Move to the generation before or after this one that the seed kept, in
+    /// a replay or a checkpoint.
+    fn step_moment(&mut self, step: i32) {
+        let Some((dir, gen)) = self.place.clone() else { return };
+        let (replays, checkpoints) = data::kept(&dir);
+        let all = data::moments(&replays, &checkpoints);
+        let to = if step < 0 { all.iter().rev().find(|m| m.0 < gen) } else { all.iter().find(|m| m.0 > gen) };
+        let said = match to {
+            Some(&m) => self.open_moment(&dir, m),
+            None => Ok("This seed kept no more generations that way".to_string()),
+        };
+        self.say(said.unwrap_or_else(|e| format!("! {e}")));
     }
 
     /// Fold the sidebar to icons, or open it again.
@@ -1136,15 +1182,23 @@ impl Shell {
             None => self.hover_gen(run.generations),
         }
         .ok_or("point at a generation")? as i64;
-        let seed = self.tree_seed().and_then(|s| run.seeds.iter().find(|d| d.seed == s && !d.replays.is_empty())).or_else(|| run.seeds.iter().find(|d| !d.replays.is_empty())).ok_or("this run has no replays (log.replay_every is 0)")?;
+        // The tree ends with the last generation lived, and one checkpoint
+        // holds the generation after it.
+        let ends = tree.as_ref().map_or(u32::MAX, |t| t.generations as u32);
+        let moments = |d: &data::SeedData| data::moments(&d.replays, &d.checkpoints).into_iter().filter(|m| m.0 < ends).collect::<Vec<_>>();
+        let kept = |d: &data::SeedData| !moments(d).is_empty();
+        let seed = self.tree_seed().and_then(|s| run.seeds.iter().find(|d| d.seed == s && kept(d))).or_else(|| run.seeds.iter().find(|d| kept(d))).ok_or("this run has no replay and no checkpoint yet")?;
+        let moments = moments(seed);
+        let seed_dir = runner::seed_dir(&run.dir, seed.seed);
         let step = if self.info().is_some_and(|i| i.eco) { "epoch" } else { "generation" };
-        // A creature picked in the lineage tree: open the nearest replay
+        // A creature picked in the lineage tree: open the nearest generation
         // and select the member of its line that lived in that generation.
         if let Some((tree, pick)) = tree.as_ref().zip(self.tree_pick) {
             let node = &tree.nodes[pick];
             // How far a moment lies from the part of its life picked here.
             let gap = |at: f32| (node.from - at).max(at - node.at).max(0.0);
-            let near = *seed.replays.iter().min_by(|&&a, &&b| gap(a as f32).total_cmp(&gap(b as f32)).then((a as i64 - g).abs().cmp(&(b as i64 - g).abs()))).unwrap();
+            let moment = *moments.iter().min_by(|&&(a, _), &&(b, _)| gap(a as f32).total_cmp(&gap(b as f32)).then((a as i64 - g).abs().cmp(&(b as i64 - g).abs()))).unwrap();
+            let near = moment.0;
             let at = near as f32;
             let lived = |n: &crate::tree::TreeNode| if tree.eco { n.from <= at && at < n.at } else { n.at == at };
             // Its ancestor in that generation, or else one of its descendants.
@@ -1159,22 +1213,23 @@ impl Shell {
             };
             let member = up(pick, &|k| lived(&tree.nodes[k])).or_else(|| (0..tree.nodes.len()).filter(|&i| lived(&tree.nodes[i])).find(|&i| up(i, &|k| k == pick).is_some()));
             let (from, id) = (node.from, node.id);
-            self.open_replay(&em_engine::store::replay_path(&runner::seed_dir(&run.dir, seed.seed), near))?;
+            self.open_moment(&seed_dir, moment)?;
+            // A replay is one of the run, and a checkpoint is lived again.
+            let how = if moment.1 { format!("{} {near}, relived from its checkpoint", if tree.eco { "Epoch" } else { "Generation" }) } else { format!("The replay of {step} {near}") };
             let app = self.app.as_mut().unwrap();
             let slot = member.and_then(|m| match &app.s.run.eco {
                 // Slots are filled again in an ecological run, so look the creature up.
                 Some(eco) => eco.ids.iter().position(|&i| i == tree.nodes[m].id),
                 None => Some(tree.nodes[m].slot as usize),
             });
-            let Some((slot, m)) = slot.zip(member) else { return Ok(format!("The replay of {step} {near}, the nearest one. This line has no member there")) };
+            let Some((slot, m)) = slot.zip(member) else { return Ok(format!("{how}, the nearest one kept. This line has no member there")) };
             let _ = app.command(&format!("select {slot}"));
             let _ = app.command("view follow");
-            let who = if tree.nodes[m].id == id { "the creature you picked" } else if at < from { "the ancestor of the creature you picked, in the nearest replay" } else { "a descendant of the creature you picked, in the nearest replay" };
-            return Ok(format!("The replay of {step} {near}, slot {slot}: {who}"));
+            let who = if tree.nodes[m].id == id { "the creature you picked" } else if at < from { "the ancestor of the creature you picked, in the nearest generation kept" } else { "a descendant of the creature you picked, in the nearest generation kept" };
+            return Ok(format!("{how}, slot {slot}: {who}"));
         }
-        let nearest = *seed.replays.iter().min_by_key(|&&r| (r as i64 - g).abs()).unwrap();
-        self.open_replay(&em_engine::store::replay_path(&runner::seed_dir(&run.dir, seed.seed), nearest))?;
-        Ok(format!("Seed {}, {step} {nearest}: the replay nearest to {step} {g}", seed.seed))
+        let nearest = *moments.iter().min_by_key(|m| ((m.0 as i64 - g).abs(), m.1)).unwrap();
+        self.open_moment(&seed_dir, nearest)
     }
 
     // ---- input ----
@@ -1327,8 +1382,8 @@ impl Shell {
             }
             Key::F(6) => return self.set_theme(!self.dark),
             Key::F(7) => return self.fold(),
-            Key::PageUp if self.screen == Screen::Instrument => return self.step_replay(-1),
-            Key::PageDown if self.screen == Screen::Instrument => return self.step_replay(1),
+            Key::PageUp if self.screen == Screen::Instrument => return self.step_moment(-1),
+            Key::PageDown if self.screen == Screen::Instrument => return self.step_moment(1),
             _ => {}
         }
         let typing = self.screen == Screen::Instrument && self.app.as_ref().is_some_and(App::typing);
@@ -1749,9 +1804,9 @@ impl Shell {
                 Screen::Sweep => self.draw_sweep(c, cw, h),
                 Screen::Instrument => {
                     self.header(c, "Instrument", "One generation: world, creature, brain, interventions", cw - 2.0 * PAD);
-                    self.blank(c, Rect { x: 0.0, y: 88.0, w: cw, h: h - 88.0 }, "Nothing open yet", "The instrument shows one generation of one seed. Open the latest replay of the most recent run, or pick a generation by clicking a curve in Overview.");
+                    self.blank(c, Rect { x: 0.0, y: 88.0, w: cw, h: h - 88.0 }, "Nothing open yet", "The instrument shows one generation of one seed. Open the final population of a run, or pick a generation by clicking a curve in Overview.");
                     let bw = 230.0;
-                    self.button(c, cw * 0.5 - bw * 0.5, 88.0 + (h - 88.0) * 0.42 + 78.0, Some(bw), "Open the latest replay", Click::Nav(Screen::Instrument), Kind::Primary, true);
+                    self.button(c, cw * 0.5 - bw * 0.5, 88.0 + (h - 88.0) * 0.42 + 78.0, Some(bw), "Open the latest generation", Click::Nav(Screen::Instrument), Kind::Primary, true);
                 }
             }
             c.oy = 0.0;
@@ -1849,8 +1904,8 @@ impl Shell {
                 let needs_run = !matches!(screen, Screen::Runs | Screen::Launch);
                 let what = if needs_run && self.run_dir.is_none() {
                     format!("{label} of the most recent run  ({key})")
-                } else if screen == Screen::Instrument && self.app.is_none() {
-                    format!("Open this run's latest replay  ({key})")
+                } else if screen == Screen::Instrument && (self.app.is_none() || self.shows_another_run()) {
+                    format!("Open the latest generation this run kept  ({key})")
                 } else if open < 0.5 {
                     format!("{label}  ({key})")
                 } else {
@@ -1964,10 +2019,10 @@ impl Shell {
         let app: (&str, &[(&str, &str)]) = ("The app", &[("F1 to F5", "runs, run, instrument, lineage, new run"), ("F6", "light or dark"), ("Ctrl+B, F7", "fold the sidebar"), ("Esc", "back"), ("q", "quit")]);
         let mut groups: Vec<(&str, &[(&str, &str)])> = match self.screen {
             Screen::Runs => vec![("The list", &[("Up, Down", "move through it"), ("Enter", "open a run or a folder, or unfold a sweep"), ("g", "a sweep on a grid over its axes"), ("/", "search"), ("s", "change the order"), ("Esc", "up to the folder above")]), ("The run under the bar", &[("r", "rename it"), ("n", "write a note on it"), ("p", "pin it to the top, or unpin"), ("Delete", "move it to the trash, a whole sweep too"), ("u", "undo the last move to the trash"), ("t", "open the trash")])],
-            Screen::Run => vec![("The run", &[("Up, Down", "move through the seeds"), ("Enter", "choose that seed, or all of them"), ("click a curve", "open the nearest replay"), ("click a title", "show that plot large, and back"), ("r, n, p", "rename, note, pin this run"), ("Delete", "move this run to the trash"), ("a", "add seeds, then + and - and Enter")])],
+            Screen::Run => vec![("The run", &[("Up, Down", "move through the seeds"), ("Enter", "choose that seed, or all of them"), ("click a curve", "open the nearest generation kept"), ("click a title", "show that plot large, and back"), ("r, n, p", "rename, note, pin this run"), ("Delete", "move this run to the trash"), ("a", "add seeds, then + and - and Enter")])],
             Screen::Sweep => vec![("The grid", &[("arrows", "move over the tiles"), ("Enter", "open the run of that tile"), ("Space", "choose it for comparing"), ("c", "compare two tiles, by a Fisher exact test"), ("m, 1 to 7", "what the tiles show"), ("v", "which verdict on choosing leads"), ("PgUp, PgDn", "scroll"), ("Delete", "move the whole sweep to the trash")])],
             Screen::Launch => vec![("Configs", &[("Up, Down", "choose a config"), ("/", "search"), ("Enter", "start it in the background"), ("w", "watch it live, saving nothing"), ("PgUp, PgDn", "scroll the file")])],
-            Screen::Lineage => vec![("The tree", &[("point at it", "light up a line back to its founder"), ("click", "open that creature in the nearest replay")])],
+            Screen::Lineage => vec![("The tree", &[("point at it", "light up a line back to its founder"), ("click", "open that creature in the nearest generation kept")])],
             Screen::Instrument => crate::app::HELP.to_vec(),
         };
         groups.push(app);

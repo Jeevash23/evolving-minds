@@ -43,7 +43,7 @@ The workspace has one optimised profile for builds, tests and benches. Tests run
 
 **Checkpoints hold genomes, not brain states.** Checkpoints of a run with generations fall on generation boundaries, where a brain state is exactly `develop(genome, key)`. An ecological checkpoint holds the whole world and every brain state, because there is no clean slate to rebuild from.
 
-**Replays are a recipe plus a proof.** A replay holds the config, what the generation started from and one hash of the world for every tick. The app lives the generation again with the engine and checks every tick against the hashes. A replay is small and a mismatch cannot pass unseen.
+**Replays are a recipe plus a proof.** A replay holds the config, what the generation started from and one hash of the world for every tick. The app lives the generation again with the engine and checks every tick against the hashes. A replay is small and a mismatch cannot pass unseen. A checkpoint has no hashes. The app can live one again too, and then it holds the survivors, bites and foraging of the whole life against the log, bit for bit, and always says that what it shows is relived.
 
 **Recordings are lived again, not logged.** `em record` lives a generation again from its checkpoint and compares survivors, bites and foraging with the run's log, bit for bit. It refuses to write a recording that differs. A run stays as fast and as small as it was, and any checkpoint can be recorded later, with or without a lesion.
 
