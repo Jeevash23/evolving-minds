@@ -74,20 +74,21 @@ pub fn openness_window(generations: u32) -> u32 {
     (generations / 10).clamp(1, 10)
 }
 
+/// Whether any of these seeds has a lineage on disk, full or compact.
+fn keeps_lineage(dir: &Path, seeds: &[u32]) -> bool {
+    seeds.iter().any(|&s| {
+        let d = runner::seed_dir(dir, s);
+        d.join("lineage.parquet").is_file() || store::compact_path(&d).is_file() || store::relived_path(&d).is_file()
+    })
+}
+
 /// The two series of the openness panel for every seed of a run, from `em
 /// openness`. The app has no copy of those measures. It asks the command,
 /// which sits beside this program, so the two cannot disagree. Only runs
-/// that kept a lineage, full or compact, are asked about. Living a seed
+/// that `keeps_lineage` is true of are asked about. Living a seed
 /// again is left to the command line. Returns the series by seed, or why
 /// there are none.
-fn openness(dir: &Path, seeds: &[u32], window: u32) -> Result<Vec<(u32, Vec<f64>, Vec<f64>)>, String> {
-    let kept = seeds.iter().any(|&s| {
-        let d = runner::seed_dir(dir, s);
-        d.join("lineage.parquet").is_file() || store::compact_path(&d).is_file() || store::relived_path(&d).is_file()
-    });
-    if !kept {
-        return Err("This run kept no lineage, so there are no lasting lines to draw. em relive rebuilds and stores it".into());
-    }
+fn openness(dir: &Path, window: u32) -> Result<Vec<(u32, Vec<f64>, Vec<f64>)>, String> {
     let em = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("em"))).filter(|p| p.is_file()).ok_or("the em program is not beside the app")?;
     let out = Command::new(em).arg("openness").arg(dir).args(["--window", &window.to_string(), "--json", "--quiet"]).output().map_err(|e| e.to_string())?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("em openness: {e}"))?;
@@ -109,7 +110,7 @@ pub fn set_converge_file(file: PathBuf) {
 
 /// Where the converge reply of a sweep is looked for.
 pub fn converge_file(root: &Path, name: &str) -> PathBuf {
-    CONVERGE.get().cloned().unwrap_or_else(|| runs_dir(root).join(format!("{name}.converge.json")))
+    CONVERGE.get().cloned().unwrap_or_else(|| listed_dir(root).join(format!("{name}.converge.json")))
 }
 
 /// How alike the seeds of one cell ended, from an `em converge` reply.
@@ -188,6 +189,107 @@ pub fn runs_dir(root: &Path) -> PathBuf {
     RUNS.get().cloned().unwrap_or_else(|| root.join("runs"))
 }
 
+/// The folder whose runs are listed, when it is not the one above.
+static LISTED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The folder whose runs are listed now: `runs_dir`, or a folder in it
+/// that was opened.
+pub fn listed_dir(root: &Path) -> PathBuf {
+    LISTED.lock().unwrap().clone().unwrap_or_else(|| runs_dir(root))
+}
+
+/// List this folder from now on, or `runs_dir` again.
+pub fn list_folder(dir: Option<PathBuf>) {
+    *LISTED.lock().unwrap() = dir;
+}
+
+/// A folder among the runs that is not a run itself, such as the folder of
+/// a study.
+#[derive(Clone, PartialEq, Debug)]
+pub struct FolderInfo {
+    pub dir: PathBuf,
+    pub name: String,
+    pub modified: SystemTime,
+    /// Runs in it, at any depth. None while they are being counted.
+    pub runs: Option<usize>,
+    /// Where it leads, if it is a link to a folder that is not there.
+    pub gone: Option<PathBuf>,
+}
+
+/// Runs counted so far, by folder, and when.
+static COUNTED: Mutex<Option<std::collections::HashMap<PathBuf, (usize, std::time::Instant)>>> = Mutex::new(None);
+
+/// A count older than this is made again.
+const COUNT_LASTS: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// How many runs a folder holds, at any depth. A run is a folder with a
+/// manifest and a config. Links inside are not followed, because they may
+/// lead to a slow drive or in a circle, and the trash is left out.
+pub fn count_runs(dir: &Path) -> usize {
+    let (mut n, mut todo) = (0, vec![dir.to_path_buf()]);
+    while let Some(at) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&at) else { continue };
+        let (mut manifest, mut config, mut below) = (false, false, Vec::new());
+        for e in entries.flatten() {
+            let name = e.file_name();
+            manifest |= name == "manifest.json";
+            config |= name == "config.yaml";
+            if e.file_type().is_ok_and(|t| t.is_dir()) && !name.to_string_lossy().starts_with('.') {
+                below.push(e.path());
+            }
+        }
+        if manifest && config {
+            n += 1;
+        } else {
+            todo.extend(below);
+        }
+    }
+    n
+}
+
+/// Count the runs of the folders that have not been counted lately, until
+/// `limit` has passed. Links often lead to another drive, where this is
+/// slow, so they come last or are left out. True if any was counted.
+pub fn count_folders(root: &Path, limit: std::time::Duration, links: bool) -> bool {
+    let start = std::time::Instant::now();
+    let mut any = false;
+    let here = listed_dir(root);
+    let fresh = |dir: &Path| COUNTED.lock().unwrap().as_ref().and_then(|c| c.get(dir)).is_some_and(|c| c.1.elapsed() < COUNT_LASTS);
+    let mut todo: Vec<FolderInfo> = folders(root).into_iter().filter(|f| f.gone.is_none() && !fresh(&f.dir) && (links || !f.dir.is_symlink())).collect();
+    todo.sort_by_key(|f| f.dir.is_symlink());
+    for f in todo {
+        if start.elapsed() > limit || listed_dir(root) != here {
+            break;
+        }
+        let n = count_runs(&f.dir);
+        COUNTED.lock().unwrap().get_or_insert_default().insert(f.dir, (n, std::time::Instant::now()));
+        any = true;
+    }
+    any
+}
+
+/// The folders in the listed folder that are not runs.
+fn folders(root: &Path) -> Vec<FolderInfo> {
+    let Ok(dir) = std::fs::read_dir(listed_dir(root)) else { return Vec::new() };
+    let counted = COUNTED.lock().unwrap();
+    let mut out = Vec::new();
+    for e in dir.flatten() {
+        let (path, name) = (e.path(), e.file_name().to_string_lossy().to_string());
+        let Ok(kind) = e.file_type() else { continue };
+        if name.starts_with('.') || !(kind.is_dir() || kind.is_symlink()) || path.join("manifest.json").is_file() {
+            continue;
+        }
+        let gone = if kind.is_symlink() && !path.exists() { std::fs::read_link(&path).ok() } else { None };
+        if gone.is_none() && !path.is_dir() {
+            continue;
+        }
+        let modified = e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+        out.push(FolderInfo { runs: counted.as_ref().and_then(|c| c.get(&path)).map(|c| c.0), dir: path, name, modified, gone });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
 /// What a person has attached to a run: a display name, a note, a pin.
 /// It lives in `label.json` in the run folder. It is not one of the run's
 /// reproducible outputs, and the folder itself is never renamed, because
@@ -257,7 +359,7 @@ pub fn delete_for_good(trashed: &Path) -> Result<(), String> {
 }
 
 pub fn list_trash(root: &Path) -> Vec<(PathBuf, String, String)> {
-    let mut v: Vec<(PathBuf, String, String)> = std::fs::read_dir(runs_dir(root).join(".trash"))
+    let mut v: Vec<(PathBuf, String, String)> = std::fs::read_dir(listed_dir(root).join(".trash"))
         .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| (e.path(), e.file_name().to_string_lossy().to_string(), read_label(&e.path()).name)).collect())
         .unwrap_or_default();
     v.sort();
@@ -269,7 +371,7 @@ pub fn list_trash(root: &Path) -> Vec<(PathBuf, String, String)> {
 /// that was moved or copied still finds them.
 fn sweep_cells(root: &Path) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
-    let Ok(dir) = std::fs::read_dir(runs_dir(root)) else { return out };
+    let Ok(dir) = std::fs::read_dir(listed_dir(root)) else { return out };
     for e in dir.flatten() {
         let p = e.path();
         if !p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".sweep.json")) {
@@ -303,6 +405,8 @@ pub struct RunInfo {
     pub active: bool,
     pub unit: String,
     pub modified: SystemTime,
+    /// See `finished_stamp`.
+    seen: u64,
 }
 
 /// The name to show for a run: its label if it has one, else the folder
@@ -330,6 +434,7 @@ impl RunInfo {
     }
 }
 
+#[derive(Clone)]
 pub struct SeedData {
     pub seed: u32,
     /// One vector per entry of `SERIES`, one value per generation.
@@ -370,9 +475,10 @@ pub struct RunData {
     /// With more than `MANY` seeds, the spread around it.
     pub spread: Option<Vec<Spread>>,
     pub generations: usize,
-    /// The window of the openness panel, in steps, and why the panel is
-    /// empty when it is.
+    /// The window of the openness panel, in steps, whether em openness is
+    /// still being asked for it, and why the panel is empty when it is.
     pub window: u32,
+    pub openness_pending: bool,
     pub openness_note: Option<String>,
 }
 
@@ -413,14 +519,29 @@ pub struct SweepData {
 
 pub use em_engine::sweep::axes as sweep_axes;
 
-fn sweep_file(root: &Path, name: &str) -> PathBuf {
-    runs_dir(root).join(format!("{name}.sweep.json"))
+pub fn sweep_file(root: &Path, name: &str) -> PathBuf {
+    listed_dir(root).join(format!("{name}.sweep.json"))
+}
+
+/// What to say when the listed folder has no sweep of this name.
+pub fn no_sweep(root: &Path, name: &str) -> String {
+    let dir = listed_dir(root);
+    let mut have: Vec<String> = std::fs::read_dir(&dir).map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".sweep.json").map(String::from)).collect()).unwrap_or_default();
+    have.sort();
+    let more = have.len().saturating_sub(12);
+    have.truncate(12);
+    let have = match (have.is_empty(), more) {
+        (true, _) => "There is no sweep there".to_string(),
+        (_, 0) => format!("The sweeps there are {}", have.join(", ")),
+        _ => format!("The sweeps there are {} and {more} more", have.join(", ")),
+    };
+    format!("no sweep '{name}' in {}. {have}", dir.display())
 }
 
 /// A stamp of the whole sweep, and one of each cell's files.
 fn sweep_stamp(root: &Path, name: &str) -> (u64, Vec<u64>) {
     let file = sweep_file(root, name);
-    let cells: Vec<u64> = runner::sweep_cell_names(&file).unwrap_or_default().iter().map(|n| run_stamp(&runs_dir(root).join(n))).collect();
+    let cells: Vec<u64> = runner::sweep_cell_names(&file).unwrap_or_default().iter().map(|n| run_stamp(&listed_dir(root).join(n))).collect();
     // A converge reply that appears or changes is read like a cell that changed.
     let whole = stamp(&file).wrapping_mul(131).wrapping_add(stamp(&converge_file(root, name)));
     (cells.iter().fold(whole, |s, c| s.wrapping_mul(131).wrapping_add(*c)), cells)
@@ -429,9 +550,10 @@ fn sweep_stamp(root: &Path, name: &str) -> (u64, Vec<u64>) {
 /// Read a sweep. Cells whose files have not changed since `before` was
 /// read are taken from it, so a sweep at work costs one cell at a time and
 /// not the whole grid.
-fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Option<&SweepData>) -> Option<SweepData> {
-    let text = std::fs::read_to_string(sweep_file(root, name)).ok()?;
-    let sweep: em_engine::sweep::Sweep = serde_json::from_str(&text).ok()?;
+fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Option<&SweepData>) -> Result<SweepData, String> {
+    let file = sweep_file(root, name);
+    let text = std::fs::read_to_string(&file).map_err(|_| no_sweep(root, name))?;
+    let sweep: em_engine::sweep::Sweep = serde_json::from_str(&text).map_err(|e| format!("{} cannot be read: {e}", file.display()))?;
     let (axes, at) = sweep_axes(&sweep.cells);
     let wanted = converge_file(root, name);
     let alike = load_converge(&wanted);
@@ -442,7 +564,7 @@ fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Optio
         .zip(at)
         .enumerate()
         .map(|(i, (cell, at))| {
-            let dir = runs_dir(root).join(Path::new(&cell.run_dir).file_name().unwrap_or_default());
+            let dir = listed_dir(root).join(Path::new(&cell.run_dir).file_name().unwrap_or_default());
             let dir = dir.canonicalize().unwrap_or(dir);
             let stamp = stamps.get(i).copied().unwrap_or(0);
             if let Some(old) = before.and_then(|b| b.cells.iter().find(|c| c.dir == dir && c.stamp == stamp)) {
@@ -455,7 +577,7 @@ fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Optio
             SweepCell { dir, at, seeds: seeds.len(), index, foraging, alike, stamp }
         })
         .collect();
-    Some(SweepData { name: name.to_string(), stamp, seeds: sweep.seeds, axes, cells, converge: alike.is_some().then(|| wanted.clone()), converge_wanted: wanted })
+    Ok(SweepData { name: name.to_string(), stamp, seeds: sweep.seeds, axes, cells, converge: alike.is_some().then(|| wanted.clone()), converge_wanted: wanted })
 }
 
 pub struct ConfigInfo {
@@ -469,7 +591,13 @@ pub struct ConfigInfo {
 
 #[derive(Default)]
 pub struct Shared {
+    /// The runs of the listed folder, and the folder they are of. None
+    /// until it has been read once.
     pub runs: Vec<Arc<RunInfo>>,
+    pub listed: Option<PathBuf>,
+    pub folders: Vec<FolderInfo>,
+    /// The open run, which need not be in the listed folder.
+    pub info: Option<Arc<RunInfo>>,
     pub configs: Vec<Arc<ConfigInfo>>,
     pub want_run: Option<PathBuf>,
     pub run: Option<Arc<RunData>>,
@@ -478,6 +606,8 @@ pub struct Shared {
     /// The sweep the grid screen is showing, by name.
     pub want_sweep: Option<String>,
     pub sweep: Option<Arc<SweepData>>,
+    /// The sweep that could not be read, and why.
+    pub sweep_error: Option<(String, String)>,
     /// Runs in the trash: where, their folder name, their display name.
     pub trash: Vec<(PathBuf, String, String)>,
 }
@@ -495,42 +625,72 @@ fn unit_active(unit: &str) -> bool {
     Command::new("systemctl").args(["--user", "is-active", "--quiet", unit]).status().is_ok_and(|s| s.success())
 }
 
-fn scan_runs(root: &Path) -> Vec<Arc<RunInfo>> {
-    let mut out = Vec::new();
-    let cells = sweep_cells(root);
-    let Ok(dir) = std::fs::read_dir(runs_dir(root)) else { return out };
-    for e in dir.flatten() {
-        // Resolve links, so a run has one name however it was reached.
-        let dir = e.path().canonicalize().unwrap_or_else(|_| e.path());
-        if !dir.join("manifest.json").is_file() {
-            continue;
-        }
-        let name = dir.file_name().unwrap().to_string_lossy().to_string();
-        let unit = unit_name(&dir);
-        let (status, error, arch, eco) = match runner::load_run(&dir).and_then(|(cfg, _)| Ok((runner::status(&dir)?, cfg.ecological(), cfg.brain.architecture))) {
-            Ok((s, eco, a)) => (Some(s), None, a, eco),
-            Err(e) => (None, Some(e), String::new(), false),
-        };
-        // Newest progress file tells when the run last moved.
-        // Not the folder's own time: a new label or note must not make an
-        // old run look as if it had just moved.
-        let mut modified = std::fs::metadata(dir.join("manifest.json")).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-        if let Some(s) = &status {
-            for p in &s.seeds {
-                if let Ok(t) = std::fs::metadata(runner::seed_dir(&dir, p.seed).join("progress.json")).and_then(|m| m.modified()) {
-                    modified = modified.max(t);
-                }
+/// The background jobs of this app that are at work.
+fn active_units() -> std::collections::HashSet<String> {
+    let out = Command::new("systemctl").args(["--user", "list-units", "em-run-*", "--state=active,activating,reloading", "--plain", "--no-legend", "--full"]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split_whitespace().next()?.strip_suffix(".service").map(String::from)).collect()).unwrap_or_default()
+}
+
+/// What the files of a run that do not change once it is finished looked
+/// like: its manifest, which grows with new seeds, and its label.
+fn finished_stamp(dir: &Path) -> u64 {
+    stamp(&dir.join("manifest.json")).wrapping_mul(31).wrapping_add(stamp(&dir.join("label.json")))
+}
+
+/// Read one run folder. `busy` says whether a job is at work on it.
+fn read_run(dir: PathBuf, sweep: Option<(String, String)>, busy: impl Fn(&str, &Path) -> bool) -> RunInfo {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let unit = unit_name(&dir);
+    let seen = finished_stamp(&dir);
+    let (status, error, arch, eco, last_seed) = match runner::load_run(&dir).and_then(|(cfg, m)| Ok((runner::status(&dir)?, cfg.ecological(), cfg.brain.architecture, m.seeds.iter().copied().max().unwrap_or(0)))) {
+        Ok((s, eco, a, last)) => (Some(s), None, a, eco, last),
+        Err(e) => (None, Some(e), String::new(), false, 0),
+    };
+    // Newest progress file tells when the run last moved.
+    // Not the folder's own time: a new label or note must not make an
+    // old run look as if it had just moved.
+    let mut modified = std::fs::metadata(dir.join("manifest.json")).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    if let Some(s) = &status {
+        for p in &s.seeds {
+            if let Ok(t) = std::fs::metadata(runner::seed_dir(&dir, p.seed).join("progress.json")).and_then(|m| m.modified()) {
+                modified = modified.max(t);
             }
         }
-        let complete = status.as_ref().is_some_and(|s| s.seeds_complete == s.seeds_total);
-        let recent = modified.elapsed().is_ok_and(|d| d.as_secs() < 12);
-        // A run inside a sweep that is at work counts as running too, even
-        // while it waits its turn.
-        let active = !complete && error.is_none() && (unit_active(&unit) || recent || sweep_unit(root, &dir).is_some());
-        let label = read_label(&dir);
-        let sweep = cells.iter().find(|c| c.0 == name).map(|c| (c.1.clone(), c.2.clone()));
-        let last_seed = runner::load_run(&dir).ok().and_then(|(_, m)| m.seeds.iter().copied().max()).unwrap_or(0);
-        out.push(Arc::new(RunInfo { dir, name, label, sweep, last_seed, status, error, arch, eco, active, unit, modified }));
+    }
+    let complete = status.as_ref().is_some_and(|s| s.seeds_complete == s.seeds_total);
+    let recent = modified.elapsed().is_ok_and(|d| d.as_secs() < 12);
+    let active = !complete && error.is_none() && (recent || busy(&unit, &dir));
+    let label = read_label(&dir);
+    RunInfo { dir, name, label, sweep, last_seed, status, error, arch, eco, active, unit, modified, seen }
+}
+
+/// The runs of the listed folder. A finished run whose files are as they
+/// were in `before` is taken from it and not read again, so a folder of
+/// many hundred runs costs a glance at each.
+fn scan_runs(root: &Path, before: &[Arc<RunInfo>]) -> Vec<Arc<RunInfo>> {
+    let mut out = Vec::new();
+    let Ok(dir) = std::fs::read_dir(listed_dir(root)) else { return out };
+    let cells: std::collections::HashMap<String, (String, String)> = sweep_cells(root).into_iter().rev().map(|(run, sweep, what)| (run, (sweep, what))).collect();
+    let before: std::collections::HashMap<&Path, &Arc<RunInfo>> = before.iter().map(|r| (r.dir.as_path(), r)).collect();
+    let units = active_units();
+    // A run inside a sweep that is at work counts as running too, even
+    // while it waits its turn.
+    let busy = |unit: &str, dir: &Path| {
+        let sweep = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref()));
+        units.contains(unit) || sweep.is_some_and(|s| units.contains(&unit_name(Path::new(&format!("sweep-{}", s.0)))))
+    };
+    for e in dir.flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') || !e.path().join("manifest.json").is_file() {
+            continue;
+        }
+        // Resolve links, so a run has one name however it was reached.
+        let dir = e.path().canonicalize().unwrap_or_else(|_| e.path());
+        let sweep = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref())).cloned();
+        if let Some(old) = before.get(dir.as_path()).filter(|r| r.complete() && r.sweep == sweep && r.seen == finished_stamp(&dir)) {
+            out.push((*old).clone());
+            continue;
+        }
+        out.push(Arc::new(read_run(dir, sweep, busy)));
     }
     out.sort_by(|a, b| b.modified.cmp(&a.modified));
     out
@@ -600,32 +760,48 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
         replays.sort_unstable();
         seeds.push(SeedData { seed, series, replays });
     }
-    // The openness panel: lasting lines and the depth of the common ancestor.
+    // The openness panel takes longer than all the rest, so it comes
+    // after: see `add_openness`.
     let window = openness_window(cfg.generations);
-    let (at_lasting, at_ancestor) = (names.iter().position(|n| *n == LASTING), names.iter().position(|n| *n == ANCESTOR));
-    let mut openness_note = None;
-    match openness(dir, &manifest.seeds, window) {
+    let openness_pending = keeps_lineage(dir, &manifest.seeds);
+    let openness_note = (!openness_pending).then(|| "This run kept no lineage, so there are no lasting lines to draw. em relive rebuilds and stores it".to_string());
+    Some(assemble(dir, stamp, &cfg, seeds, window, openness_pending, openness_note))
+}
+
+/// Ask em openness about a run that was just read, and fill in its panel.
+fn add_openness(run: &RunData) -> Option<RunData> {
+    let (cfg, _) = runner::load_run(&run.dir).ok()?;
+    let mut seeds = run.seeds.clone();
+    let place = |name: &str| SERIES.iter().position(|s| s.0 == name);
+    let note = match openness(&run.dir, run.window) {
         Ok(rows) => {
             for (seed, lasting, ancestor) in rows {
-                if let (Some(s), Some(a), Some(b)) = (seeds.iter_mut().find(|s| s.seed == seed), at_lasting, at_ancestor) {
+                if let (Some(s), Some(a), Some(b)) = (seeds.iter_mut().find(|s| s.seed == seed), place(LASTING), place(ANCESTOR)) {
                     s.series[a] = lasting;
                     s.series[b] = ancestor;
                 }
             }
+            None
         }
-        Err(e) => openness_note = Some(e),
-    }
+        Err(e) => Some(e),
+    };
+    Some(assemble(&run.dir, run.stamp, &cfg, seeds, run.window, false, note))
+}
+
+fn assemble(dir: &Path, stamp: u64, cfg: &Config, seeds: Vec<SeedData>, window: u32, openness_pending: bool, openness_note: Option<String>) -> RunData {
     let generations = seeds.iter().map(|s| s.series[0].len()).max().unwrap_or(0).max(1);
-    let (middle, spread) = summary(&seeds, names.len(), generations);
+    let (middle, spread) = summary(&seeds, SERIES.len(), generations);
     // A plot is shown only if this run measured it. Survivors and alive
     // are the same thing seen from the two modes, so only one is shown.
     // Catches and clumping are shown when the world has predators or
     // creatures that see each other.
     let social = cfg.predators.count > 0 || cfg.body.social_vision;
-    let shown: Vec<usize> = (0..names.len())
+    let shown: Vec<usize> = (0..SERIES.len())
         .filter(|&k| {
             let any = seeds.iter().any(|s: &SeedData| s.series[k].iter().any(|v| !v.is_nan()));
-            match names[k] {
+            match SERIES[k].0 {
+                // Room is kept for a panel that is on its way.
+                LASTING | ANCESTOR => any || openness_pending,
                 "survivors" => any && !cfg.ecological(),
                 "population" => any && cfg.ecological(),
                 "caught" | "neighbours" => any && social,
@@ -634,44 +810,67 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
         })
         .collect();
     let shown = if shown.is_empty() { vec![0] } else { shown };
-    Some(RunData { dir: dir.to_path_buf(), stamp, yaml: cfg.to_yaml(), seeds, shown, middle, spread, generations, window, openness_note })
+    RunData { dir: dir.to_path_buf(), stamp, yaml: cfg.to_yaml(), seeds, shown, middle, spread, generations, window, openness_pending, openness_note }
 }
 
-/// One pass of the background reader.
+/// One pass of the background reader. What is quick to read is handed over
+/// first: the list, then the open run's curves, and em openness last. So
+/// the window never says that something is missing while it is being read.
 pub fn refresh(root: &Path, shared: &Mutex<Shared>) {
-    let runs = scan_runs(root);
+    let (before, want_run) = {
+        let s = shared.lock().unwrap();
+        (s.runs.clone(), s.want_run.clone())
+    };
+    let listed = listed_dir(root);
+    let (runs, folders, trash) = (scan_runs(root, &before), folders(root), list_trash(root));
+    let info = want_run.as_ref().filter(|d| d.join("manifest.json").is_file()).map(|d| runs.iter().find(|r| r.dir == *d).cloned().unwrap_or_else(|| Arc::new(read_run(d.clone(), None, |unit, _| unit_active(unit)))));
+    {
+        let mut s = shared.lock().unwrap();
+        // Another folder was opened meanwhile: this list is of the last one.
+        if listed == listed_dir(root) {
+            (s.runs, s.folders, s.trash, s.listed) = (runs, folders, trash, Some(listed));
+        }
+        s.info = info;
+    }
     let configs = scan_configs(root);
     let (want_run, have_run, want_tree, have_tree, want_sweep, have_sweep) = {
-        let s = shared.lock().unwrap();
+        let mut s = shared.lock().unwrap();
+        s.configs = configs;
         (s.want_run.clone(), s.run.as_ref().map(|r| (r.dir.clone(), r.stamp)), s.want_tree.clone(), s.tree.as_ref().map(|t| (t.dir.clone(), t.seed, t.stamp)), s.want_sweep.clone(), s.sweep.clone())
     };
-    let sweep = want_sweep.and_then(|name| {
+    if let Some(name) = want_sweep {
         let (st, cells) = sweep_stamp(root, &name);
         let before = have_sweep.as_deref().filter(|w| w.name == name);
-        (before.map(|w| w.stamp) != Some(st)).then(|| load_sweep(root, &name, st, &cells, before)).flatten()
-    });
-    let run = want_run.and_then(|dir| {
-        let st = run_stamp(&dir);
-        (have_run != Some((dir.clone(), st))).then(|| load_run(&dir, st)).flatten()
-    });
-    let tree = want_tree.and_then(|(dir, seed)| {
+        if before.map(|w| w.stamp) != Some(st) {
+            let read = load_sweep(root, &name, st, &cells, before);
+            let mut s = shared.lock().unwrap();
+            match read {
+                Ok(w) => (s.sweep, s.sweep_error) = (Some(Arc::new(w)), None),
+                Err(e) => s.sweep_error = Some((name, e)),
+            }
+        }
+    }
+    if let Some((dir, seed)) = want_tree {
         // An unfinished ecological run has its living in its last checkpoint.
         let sdir = runner::seed_dir(&dir, seed);
         let st = stamp(&sdir.join("lineage.parquet")).wrapping_mul(31).wrapping_add(stamp(&sdir.join("checkpoints")));
-        (have_tree != Some((dir.clone(), seed, st))).then(|| tree::load(&dir, seed, st))
-    });
-    let mut s = shared.lock().unwrap();
-    s.runs = runs;
-    s.configs = configs;
-    s.trash = list_trash(root);
-    if let Some(r) = run {
-        s.run = Some(Arc::new(r));
+        if have_tree != Some((dir.clone(), seed, st)) {
+            let tree = tree::load(&dir, seed, st);
+            shared.lock().unwrap().tree = Some(Arc::new(tree));
+        }
     }
-    if let Some(t) = tree {
-        s.tree = Some(Arc::new(t));
-    }
-    if let Some(w) = sweep {
-        s.sweep = Some(Arc::new(w));
+    if let Some(dir) = want_run {
+        let st = run_stamp(&dir);
+        if have_run != Some((dir.clone(), st)) {
+            if let Some(run) = load_run(&dir, st).map(Arc::new) {
+                shared.lock().unwrap().run = Some(run.clone());
+                if run.openness_pending {
+                    if let Some(whole) = add_openness(&run) {
+                        shared.lock().unwrap().run = Some(Arc::new(whole));
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -722,7 +921,7 @@ fn no_user_session(stderr: &str) -> bool {
 /// If this run belongs to a sweep that is running now, the name of the
 /// sweep's background job.
 pub fn sweep_unit(root: &Path, run_dir: &Path) -> Option<String> {
-    for e in std::fs::read_dir(runs_dir(root)).ok()?.flatten() {
+    for e in std::fs::read_dir(listed_dir(root)).ok()?.flatten() {
         let p = e.path();
         let Some(name) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".sweep.json")) else { continue };
         let unit = unit_name(Path::new(&format!("sweep-{name}")));
@@ -767,5 +966,44 @@ mod tests {
         assert_eq!((median[0][0], s.half[0][0], s.half[1][0], s.all[0][0], s.all[1][0]), (4.0, 2.0, 6.0, 0.0, 8.0));
         assert_eq!((median[0][1], s.half[0][1], s.half[1][1]), (100.0, 100.0, 100.0));
         assert_eq!(quantile(&[1.0, 2.0], 0.25), 1.25);
+    }
+
+    /// Folders beside the runs are listed with how many runs they hold at
+    /// any depth, opened one at a time, and a link that leads nowhere is
+    /// named as one.
+    #[test]
+    fn folders_of_runs_are_listed_and_counted() {
+        let root = std::env::temp_dir().join(format!("em-view-folders-{}", std::process::id()));
+        let run = |at: &str| {
+            let d = root.join("runs").join(at);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("manifest.json"), "{}").unwrap();
+            std::fs::write(d.join("config.yaml"), "").unwrap();
+        };
+        ["top", "study/a", "study/deep/er/b", "study/deep/er/c", "study/.trash/gone", "other/d"].iter().for_each(|at| run(at));
+        std::fs::create_dir_all(root.join("runs/study/a/seed-000/inside")).unwrap();
+        std::fs::create_dir_all(root.join("runs/notes")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/nowhere/moved", root.join("runs/moved")).unwrap();
+        let said = || folders(&root).into_iter().map(|f| (f.name, f.runs, f.gone.is_some())).collect::<Vec<_>>();
+        let of = |name: &str, runs, gone| (name.to_string(), runs, gone);
+        // Nothing is counted while the list is made.
+        #[cfg(unix)]
+        assert_eq!(said(), [of("moved", None, true), of("notes", None, false), of("other", None, false), of("study", None, false)]);
+        assert!(count_folders(&root, std::time::Duration::from_secs(60), true));
+        assert!(!count_folders(&root, std::time::Duration::from_secs(60), true), "counted twice");
+        #[cfg(unix)]
+        assert_eq!(said(), [of("moved", None, true), of("notes", Some(0), false), of("other", Some(1), false), of("study", Some(3), false)]);
+        // A folder that was opened lists its own runs, and only those.
+        let names = |shared: &Mutex<Shared>| shared.lock().unwrap().runs.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+        let shared = Mutex::new(Shared::default());
+        refresh(&root, &shared);
+        assert_eq!(names(&shared), ["top"]);
+        list_folder(Some(root.join("runs/study")));
+        refresh(&root, &shared);
+        assert_eq!((names(&shared), said()), (vec!["a".to_string()], vec![of("deep", None, false)]));
+        assert_eq!(shared.lock().unwrap().listed, Some(root.join("runs/study")));
+        list_folder(None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

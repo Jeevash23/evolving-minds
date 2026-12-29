@@ -14,7 +14,7 @@
 //! (hover, selection, navigation, new values) ease instead of jumping.
 
 use crate::app::{App, Key, Rect};
-use crate::data::{self, ConfigInfo, Label, RunData, RunInfo, Shared, SERIES};
+use crate::data::{self, ConfigInfo, FolderInfo, Label, RunData, RunInfo, Shared, SERIES};
 use crate::draw::{alpha, id, mix, rgb, Canvas, Color, Font};
 use crate::theme::{self, Theme, DARK, LIGHT};
 use crate::tree::{Tree, TRUNK};
@@ -36,6 +36,8 @@ const CONTROL: f32 = 32.0;
 const TITLE_Y: f32 = 13.0;
 const SIDE_OPEN: f32 = 220.0;
 const SIDE_SHUT: f32 = 64.0;
+/// Height of one config in the list of New run.
+const CONFIG_ROW: f32 = 50.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen {
@@ -81,6 +83,10 @@ enum Click {
     Group(String),
     Sort(u8),
     Filter,
+    /// List the runs of another folder.
+    Folder(PathBuf),
+    /// Type into the search field of the configs.
+    FindConfig,
     AddSeeds(i32),
     AddGo,
     OpenSweep(String),
@@ -111,6 +117,8 @@ enum Field {
     Name(PathBuf),
     Note(PathBuf),
     Filter,
+    /// The search field of the configs on New run.
+    Configs,
 }
 
 struct Edit {
@@ -125,6 +133,8 @@ enum Row {
     Group(String, Vec<Arc<RunInfo>>, bool),
     /// A run. True for a cell shown inside its sweep.
     Run(Arc<RunInfo>, bool),
+    /// A folder of more runs, such as a study. It is read when it is opened.
+    Folder(FolderInfo),
 }
 
 fn foraging(info: &RunInfo) -> Option<f64> {
@@ -134,7 +144,7 @@ fn foraging(info: &RunInfo) -> Option<f64> {
 }
 
 /// Small action marks: 0 pin, 1 pencil, 2 note, 3 bin, 4 grid, 5 enlarge,
-/// 6 put back.
+/// 6 put back, 7 folder.
 fn glyph(c: &mut Canvas, kind: u8, cx: f32, cy: f32, col: Color) {
     match kind {
         0 => {
@@ -155,6 +165,10 @@ fn glyph(c: &mut Canvas, kind: u8, cx: f32, cy: f32, col: Color) {
             for (dx, dy) in [(-6.0, -6.0), (1.0, -6.0), (-6.0, 1.0), (1.0, 1.0)] {
                 c.outline(cx + dx, cy + dy, 5.0, 5.0, 1.2, 1.4, col);
             }
+        }
+        7 => {
+            c.outline(cx - 7.0, cy - 4.0, 14.0, 10.0, 1.5, 1.4, col);
+            c.line((cx - 6.5, cy - 5.5), (cx - 1.0, cy - 5.5), 1.8, col);
         }
         5 | 6 => {
             // Two corners, pointing out or in.
@@ -186,6 +200,14 @@ pub struct Shell {
     pub shared: Arc<Mutex<Shared>>,
     pub screen: Screen,
     runs: Vec<Arc<RunInfo>>,
+    /// Folders beside the listed runs, whether the list is of the folder
+    /// asked for by now, and the open run wherever it is.
+    folders: Vec<FolderInfo>,
+    listed: bool,
+    open_info: Option<Arc<RunInfo>>,
+    /// Text typed into the search field of the configs.
+    find_config: String,
+    sweep_error: Option<(String, String)>,
     configs: Vec<Arc<ConfigInfo>>,
     run: Option<Arc<RunData>>,
     tree: Option<Arc<Tree>>,
@@ -333,6 +355,11 @@ impl Shell {
             shared,
             screen: Screen::Runs,
             runs: Vec::new(),
+            folders: Vec::new(),
+            listed: false,
+            open_info: None,
+            find_config: String::new(),
+            sweep_error: None,
             configs: Vec::new(),
             run: None,
             tree: None,
@@ -407,11 +434,17 @@ impl Shell {
     /// Take what the background reader found, and tell it what is wanted.
     pub fn sync(&mut self) {
         let mut s = self.shared.lock().unwrap();
-        self.runs = s.runs.clone();
+        self.listed = s.listed.as_ref() == Some(&data::listed_dir(&self.root));
+        // A list of the folder that was open before is not shown as this one's.
+        self.runs = if self.listed { s.runs.clone() } else { Vec::new() };
+        self.folders = if self.listed { s.folders.clone() } else { Vec::new() };
         self.configs = s.configs.clone();
-        self.trash = s.trash.clone();
+        self.trash = if self.listed { s.trash.clone() } else { Vec::new() };
+        self.open_info = s.info.clone();
+        self.sweep_error = s.sweep_error.clone();
         let runs = &self.runs;
-        self.relabel.retain(|(d, l)| runs.iter().any(|r| r.dir == *d && r.label != *l));
+        let open = &self.open_info;
+        self.relabel.retain(|(d, l)| runs.iter().chain(open).any(|r| r.dir == *d && r.label != *l));
         self.gone.retain(|d| runs.iter().any(|r| r.dir == *d));
         s.want_run = self.run_dir.clone();
         s.want_tree = (self.screen == Screen::Lineage).then(|| self.run_dir.clone().zip(self.tree_seed())).flatten();
@@ -425,8 +458,38 @@ impl Shell {
         self.seed.or_else(|| self.run.as_ref().and_then(|r| r.seeds.first().map(|s| s.seed)))
     }
 
+    /// A run by its folder: one of the list, or the open one.
+    fn known(&self, dir: &Path) -> Option<Arc<RunInfo>> {
+        self.runs.iter().chain(&self.open_info).find(|r| r.dir == dir).cloned()
+    }
+
     fn info(&self) -> Option<Arc<RunInfo>> {
-        self.runs.iter().find(|r| Some(&r.dir) == self.run_dir.as_ref()).cloned()
+        self.known(self.run_dir.as_ref()?)
+    }
+
+    /// Whether the runs at hand are those of the folder asked for.
+    pub fn listed(&self) -> bool {
+        self.listed
+    }
+
+    /// List the runs of another folder. The open run stays open.
+    fn list_folder(&mut self, dir: PathBuf) {
+        let base = data::runs_dir(&self.root);
+        data::list_folder((dir != base).then_some(dir));
+        self.sync();
+        self.filter.clear();
+        self.cursor = 0;
+        self.scroll = 0.0;
+        self.sweep_name = None;
+        self.show_trash = false;
+        self.undo.clear();
+        self.entered = true;
+    }
+
+    /// The folder above the listed one, if there is one to go back to.
+    fn folder_above(&self) -> Option<PathBuf> {
+        let here = data::listed_dir(&self.root);
+        if here == data::runs_dir(&self.root) { None } else { here.parent().map(Path::to_path_buf) }
     }
 
     fn go(&mut self, screen: Screen) {
@@ -450,6 +513,7 @@ impl Shell {
                     note = format!("Opened the most recent run, {}", split_name(&dir.file_name().unwrap_or_default().to_string_lossy()).0);
                     self.open_run(dir);
                 }
+                None if !self.folders.is_empty() => return Err("No run is listed in this folder. Open one of its folders, or go back up, and choose a run".into()),
                 None => {
                     self.go(Screen::Launch);
                     return Ok("There are no runs yet. Pick a config here and start one".into());
@@ -493,7 +557,7 @@ impl Shell {
     }
 
     fn set_label(&mut self, dir: &Path, change: impl FnOnce(&mut Label)) -> Result<(), String> {
-        let info = self.runs.iter().find(|r| r.dir == dir).cloned().ok_or("that run is no longer there")?;
+        let info = self.known(dir).ok_or("that run is no longer there")?;
         let mut label = self.label(&info);
         change(&mut label);
         data::write_label(dir, &label)?;
@@ -504,7 +568,7 @@ impl Shell {
 
     /// Start typing a run's name or note.
     fn begin(&mut self, dir: PathBuf, name: bool) -> Result<String, String> {
-        let info = self.runs.iter().find(|r| r.dir == dir).cloned().ok_or("that run is no longer there")?;
+        let info = self.known(&dir).ok_or("that run is no longer there")?;
         let label = self.label(&info);
         self.edit = Some(if name { Edit { text: data::title(&info.name, &label).to_string(), field: Field::Name(dir) } } else { Edit { text: label.note, field: Field::Note(dir) } });
         Ok(String::new())
@@ -517,6 +581,10 @@ impl Shell {
         let done = match e.field {
             Field::Filter => {
                 self.filter = text;
+                return;
+            }
+            Field::Configs => {
+                self.find_config = text;
                 return;
             }
             Field::Name(dir) => {
@@ -539,7 +607,7 @@ impl Shell {
     }
 
     fn to_trash(&mut self, dir: PathBuf) -> Result<String, String> {
-        let info = self.runs.iter().find(|r| r.dir == dir).cloned().ok_or("that run is no longer there")?;
+        let info = self.known(&dir).ok_or("that run is no longer there")?;
         if info.active {
             return Err("This run is at work. Stop it first, then move it to the trash".into());
         }
@@ -573,7 +641,8 @@ impl Shell {
     fn add_seeds(&mut self) -> Result<String, String> {
         let info = self.info().ok_or("no run open")?;
         let (first, n) = (info.last_seed + 1, self.add.max(1));
-        let args = vec!["run".to_string(), info.dir.join("config.yaml").display().to_string(), "--seeds".into(), format!("{first}..{}", first + n), "--out".into(), self.runs_root().display().to_string(), "--quiet".into()];
+        let beside = info.dir.parent().map_or_else(|| self.runs_root(), Path::to_path_buf);
+        let args = vec!["run".to_string(), info.dir.join("config.yaml").display().to_string(), "--seeds".into(), format!("{first}..{}", first + n), "--out".into(), beside.display().to_string(), "--quiet".into()];
         let how = data::start_job(&self.root, &info.unit, &args)?;
         self.add = 0;
         Ok(format!("Adding {} in the background, from seed {first}{how}", if n == 1 { "1 seed".to_string() } else { format!("{n} seeds") }))
@@ -616,6 +685,34 @@ impl Shell {
                 _ => out.push(Row::Run(r.clone(), false)),
             }
         }
+        // Folders of more runs, set among them by date or name. One that
+        // was found to hold no run is left out, and those that were moved
+        // away come last.
+        let (there, gone): (Vec<&FolderInfo>, Vec<&FolderInfo>) = self.folders.iter().filter(|f| f.runs != Some(0) && (q.is_empty() || f.name.to_lowercase().contains(&q))).partition(|f| f.gone.is_none());
+        for f in there {
+            let at = |row: &Row| -> std::cmp::Ordering {
+                let (name, when, pinned) = match row {
+                    Row::Group(name, cells, _) => (name.clone(), cells.iter().map(|x| x.modified).max(), false),
+                    Row::Run(_, true) => return std::cmp::Ordering::Less,
+                    Row::Run(r, _) => {
+                        let l = self.label(r);
+                        (data::title(&r.name, &l).to_string(), Some(r.modified), l.pinned)
+                    }
+                    Row::Folder(g) => (g.name.clone(), Some(g.modified), false),
+                };
+                if pinned {
+                    return std::cmp::Ordering::Less;
+                }
+                match sort {
+                    1 => name.to_lowercase().cmp(&f.name.to_lowercase()),
+                    2 => std::cmp::Ordering::Less,
+                    _ => Some(f.modified).cmp(&when),
+                }
+            };
+            let place = out.iter().position(|row| at(row) == std::cmp::Ordering::Greater).unwrap_or(out.len());
+            out.insert(place, Row::Folder(f.clone()));
+        }
+        out.extend(gone.into_iter().cloned().map(Row::Folder));
         out
     }
 
@@ -822,6 +919,14 @@ impl Shell {
                 self.edit = Some(Edit { field: Field::Filter, text: self.filter.clone() });
                 Ok(String::new())
             }
+            Click::Folder(dir) => {
+                self.list_folder(dir);
+                Ok(String::new())
+            }
+            Click::FindConfig => {
+                self.edit = Some(Edit { field: Field::Configs, text: self.find_config.clone() });
+                Ok(String::new())
+            }
             Click::AddSeeds(d) => {
                 self.add = if self.add == 0 { 2 } else { (self.add as i32 + d).clamp(1, 99) as u32 };
                 Ok(String::new())
@@ -839,7 +944,7 @@ impl Shell {
             Click::Config(i) => {
                 self.config = i;
                 self.seeds = 0;
-                self.scroll = 0.0;
+                self.pans[Pane::File as usize] = 0.0;
                 Ok(String::new())
             }
             Click::Seeds(d) => {
@@ -933,6 +1038,7 @@ impl Shell {
                 args.extend(["--threads".to_string(), self.threads.to_string()]);
             }
             let how = data::start_job(&self.root, &data::unit_name(Path::new(&format!("sweep-{}", sweep.name))), &args)?;
+            self.list_folder(data::runs_dir(&self.root));
             self.screen = Screen::Runs;
             return Ok(format!("Sweep started in the background: {} runs. Each cell appears here as its own run{how}", sweep.cells.len() * self.launch_seeds() as usize));
         }
@@ -943,6 +1049,7 @@ impl Shell {
             args.extend(["--threads".to_string(), self.threads.to_string()]);
         }
         let how = data::start_job(&self.root, &data::unit_name(&dir), &args)?;
+        self.list_folder(data::runs_dir(&self.root));
         self.open_run(dir);
         Ok(format!("Started in the background. It keeps going if this window is closed{how}"))
     }
@@ -1087,6 +1194,7 @@ impl Shell {
             Key::Enter => match row {
                 Some(Row::Group(name, ..)) => self.act(Click::Group(name)),
                 Some(Row::Run(info, _)) if info.error.is_none() => self.act(Click::OpenRun(info.dir.clone())),
+                Some(Row::Folder(f)) if f.gone.is_none() => self.act(Click::Folder(f.dir)),
                 _ => return false,
             },
             Key::Char('/') => self.act(Click::Filter),
@@ -1094,6 +1202,10 @@ impl Shell {
             Key::Char('t') => self.act(Click::ShowTrash(true)),
             Key::Char('u') => self.act(Click::Undo),
             Key::Esc if !self.filter.is_empty() => self.filter.clear(),
+            Key::Esc | Key::Backspace => match self.folder_above() {
+                Some(up) => self.act(Click::Folder(up)),
+                None => return false,
+            },
             Key::Char('r') | Key::Char('n') | Key::Char('p') | Key::Delete => match dir {
                 Some(dir) => self.act(match key {
                     Key::Char('r') => Click::Rename(dir),
@@ -1103,6 +1215,7 @@ impl Shell {
                 }),
                 None => match (&row, key) {
                     (Some(Row::Group(name, ..)), Key::Delete) => self.act(Click::TrashSweep(name.clone())),
+                    (Some(Row::Folder(_)), _) => self.say("That is a folder of runs. Open it with Enter and choose one of them"),
                     (Some(Row::Group(..)), _) => self.say("That is a whole sweep. Unfold it with Enter and choose one of its cells, or press g for its grid"),
                     _ => self.say("Choose a run with the up and down keys first"),
                 },
@@ -1126,8 +1239,13 @@ impl Shell {
             match key {
                 Key::Enter => self.commit(),
                 Key::Esc => {
-                    if self.edit.take().is_some_and(|e| e.field == Field::Filter) {
-                        self.filter.clear();
+                    match self.edit.take().map(|e| e.field) {
+                        Some(Field::Filter) => self.filter.clear(),
+                        Some(Field::Configs) => {
+                            self.find_config.clear();
+                            self.reveal(Pane::Configs, self.config as f32 * CONFIG_ROW, CONFIG_ROW);
+                        }
+                        _ => {}
                     }
                 }
                 Key::Char(ch) if !ctrl => {
@@ -1143,6 +1261,17 @@ impl Shell {
                 self.filter = e.text.clone();
                 self.scroll = 0.0;
                 self.cursor = 0;
+            }
+            if let Some(e) = self.edit.as_ref().filter(|e| e.field == Field::Configs) {
+                self.find_config = e.text.clone();
+                self.pans[Pane::Configs as usize] = 0.0;
+                // The first that matches is chosen, so Enter and w act on what is seen.
+                let shown = self.found_configs();
+                if !shown.contains(&self.config) {
+                    if let Some(&first) = shown.first() {
+                        self.act(Click::Config(first));
+                    }
+                }
             }
             return;
         }
@@ -1166,7 +1295,7 @@ impl Shell {
             self.help = true;
             return;
         }
-        if (self.screen == Screen::Runs && self.runs_key(key)) || (self.screen == Screen::Run && self.run_key(key)) || (self.screen == Screen::Sweep && self.sweep_key(key)) {
+        if (self.screen == Screen::Runs && self.runs_key(key)) || (self.screen == Screen::Run && self.run_key(key)) || (self.screen == Screen::Sweep && self.sweep_key(key)) || (self.screen == Screen::Launch && self.launch_key(key)) {
             return;
         }
         match key {
@@ -1709,10 +1838,10 @@ impl Shell {
         c.opacity = open;
         let text = if running > 0 { format!("{running} running") } else { "No runs active".to_string() };
         c.label(52.0, jy, &text, Font::Ui, if running > 0 { t.text } else { t.text2 });
-        c.label(52.0, jy + 18.0, &format!("{} on disk", self.runs.len()), Font::UiSmall, t.text3);
+        c.label(52.0, jy + 18.0, &format!("{} listed", self.runs.len()), Font::UiSmall, t.text3);
         c.opacity = 1.0;
         if (Rect { x: 10.0, y: jy - 6.0, w: sw - 20.0, h: 44.0 }).has(self.mouse.0, self.mouse.1) && open < 0.5 {
-            self.hint(id("jobs", 0), &format!("{text}, {} on disk", self.runs.len()));
+            self.hint(id("jobs", 0), &format!("{text}, {} listed", self.runs.len()));
         }
 
         // Theme switch: a sliding thumb between sun and moon.
@@ -1851,14 +1980,19 @@ impl Shell {
         }
         let t = c.t;
         let total = self.runs.iter().filter(|r| !self.gone.contains(&r.dir)).count();
-        let sub = if total == 0 { "Experiments you have run appear here".to_string() } else { format!("{} in {}", if total == 1 { "1 run".to_string() } else { format!("{total} runs") }, Self::tidy(&self.runs_root())) };
         let bw = c.measure("New run", Font::UiBold) + 30.0;
-        let top = self.header(c, "Runs", &sub, w - 2.0 * PAD - bw - 20.0);
+        let top = self.header(c, "Runs", "", w - 2.0 * PAD - bw - 20.0);
+        self.trail(c, 54.0, w - 2.0 * PAD - bw - 20.0, total);
         self.button(c, w - PAD - bw, 26.0, Some(bw), "New run", Click::Nav(Screen::Launch), Kind::Primary, true);
         let full = w - 2.0 * PAD;
         let bin = if self.trash.is_empty() { "Trash".to_string() } else { format!("Trash  {}", self.trash.len()) };
         let tw = c.measure(&bin, Font::UiBold) + 30.0;
-        if total == 0 {
+        if !self.listed {
+            self.list.clear();
+            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, "Reading the runs", "The first look at a large folder takes a moment.");
+            return;
+        }
+        if total == 0 && self.folders.is_empty() {
             self.list.clear();
             if !self.trash.is_empty() {
                 self.button(c, w - PAD - tw, top, Some(tw), &bin, Click::ShowTrash(true), Kind::Secondary, true);
@@ -1901,7 +2035,7 @@ impl Shell {
         let (lt, lb) = (top + CONTROL + 14.0, h - 12.0);
         if rows.is_empty() {
             self.list.clear();
-            self.blank(c, Rect { x: 0.0, y: lt, w, h: lb - lt }, "Nothing matches", "No run has that text in its name, note, brain or sweep settings. Esc clears the search.");
+            self.blank(c, Rect { x: 0.0, y: lt, w, h: lb - lt }, "Nothing matches", "No run or folder here has that text in its name, and no run in its note, brain or sweep settings. Esc clears the search.");
             return;
         }
         // Where each row sits in the list. Cells sit close under their sweep.
@@ -1910,13 +2044,15 @@ impl Shell {
         for row in rows.iter() {
             let hh = match row {
                 Row::Group(..) => 56.0,
-                Row::Run(_, true) => 42.0,
+                Row::Run(_, true) | Row::Folder(_) => 42.0,
                 Row::Run(_, false) => 72.0,
             };
             spans.push((y, hh));
             y += hh;
         }
-        let all = y + 1.0;
+        let bare = self.folders.iter().filter(|f| f.runs == Some(0)).count();
+        let rest = (bare > 0 && self.filter.is_empty()).then(|| format!("{} here {} no runs and {} not listed.", if bare == 1 { "1 folder".to_string() } else { format!("{bare} folders") }, if bare == 1 { "holds" } else { "hold" }, if bare == 1 { "is" } else { "are" }));
+        let all = y + 1.0 + if rest.is_some() { 34.0 } else { 0.0 };
         let view = (lb - lt).max(40.0);
         self.scroll = self.scroll.clamp(0.0, (all - view).max(0.0));
         self.cursor = self.cursor.min(rows.len() - 1);
@@ -1936,12 +2072,16 @@ impl Shell {
                 Row::Group(name, cells, open) => self.row_group(c, Rect { x: PAD, y: ry, w: full, h: hh }, name, cells, *open, cur),
                 Row::Run(info, true) => self.row_cell(c, Rect { x: PAD + 26.0, y: ry, w: full - 26.0, h: hh }, info, cur),
                 Row::Run(info, false) => self.row_run(c, Rect { x: PAD, y: ry, w: full, h: hh }, info, cur),
+                Row::Folder(f) => self.row_folder(c, Rect { x: PAD, y: ry, w: full, h: hh }, f, cur),
             }
         }
-        // The rule that closes the list.
-        let end = lt + all - 1.0 - at;
+        // The rule that closes the list, and what is not in it.
+        let end = lt + y - at;
         if end < lb {
             c.rect(PAD, end, full, 1.0, t.border);
+        }
+        if let Some(text) = &rest {
+            c.label(PAD + 20.0, end + 12.0, &c.fit(text, Font::UiSmall, full - 40.0), Font::UiSmall, t.text3);
         }
         self.clamp_hits(from, lt, lb);
         self.view = (f32::MIN, f32::MAX);
@@ -1965,6 +2105,86 @@ impl Shell {
         }
         if open {
             c.rect(r.x, r.y + 12.0, 3.0, r.h - 24.0, t.mark);
+        }
+    }
+
+    /// Which folder is listed, as a trail whose steps can be clicked, how
+    /// much is in it, and how to list another.
+    fn trail(&mut self, c: &mut Canvas, y: f32, room: f32, runs: usize) {
+        let t = c.t;
+        let (base, here) = (data::runs_dir(&self.root), data::listed_dir(&self.root));
+        let mut steps = vec![(Self::tidy(&base.canonicalize().unwrap_or(base.clone())), base.clone())];
+        for part in here.strip_prefix(&base).into_iter().flat_map(|p| p.components()) {
+            let dir = steps.last().map(|s| s.1.join(part)).unwrap_or_default();
+            steps.push((part.as_os_str().to_string_lossy().to_string(), dir));
+        }
+        let mut what = if !self.listed { String::new() } else if runs == 1 { "1 run".to_string() } else { format!("{runs} runs") };
+        let gone = self.folders.iter().filter(|f| f.gone.is_some()).count();
+        let folders = self.folders.iter().filter(|f| f.runs != Some(0)).count() - gone;
+        if folders > 0 {
+            what += &format!(", {}", if folders == 1 { "1 folder".to_string() } else { format!("{folders} folders") });
+        }
+        if gone > 0 {
+            what += &format!(", {gone} moved away");
+        }
+        // The counts always show. A long path loses its beginning.
+        let gap = c.measure("  /  ", Font::Ui);
+        let need = |c: &Canvas, s: &[(String, PathBuf)]| s.iter().map(|x| c.measure(&x.0, Font::Ui) + gap).sum::<f32>();
+        let space = room - c.measure(&what, Font::Ui) - 20.0;
+        while need(c, &steps) > space {
+            let first = steps[0].0.trim_start_matches("…/").to_string();
+            match first.split_once('/').filter(|p| !p.1.is_empty()) {
+                Some((_, rest)) => steps[0].0 = format!("…/{}", rest.trim_start_matches('/')),
+                None if steps.len() > 2 => drop(steps.remove(1)),
+                None => break,
+            }
+        }
+        let mut x = PAD;
+        for (i, (name, dir)) in steps.iter().enumerate() {
+            let last = i + 1 == steps.len();
+            let r = Rect { x, y: y - 3.0, w: c.measure(name, Font::Ui), h: 22.0 };
+            let hot = !last && self.hot(r);
+            x = c.label(x, y, name, Font::Ui, if last || hot { t.text } else { t.text2 });
+            if !last {
+                c.rect(r.x, y + 17.0, r.w, 1.0, if hot { t.text } else { t.border_strong });
+                self.hits.push((r, Click::Folder(dir.clone())));
+                x = c.label(x, y, "  /  ", Font::Ui, t.text3);
+            } else {
+                x += 16.0;
+            }
+        }
+        x = c.label(x, y, &what, Font::Ui, t.text3) + 16.0;
+        let how = "To list another folder, start em-view --runs FOLDER";
+        if self.listed && x + c.measure(how, Font::UiSmall) < PAD + room {
+            c.label(x, y, how, Font::UiSmall, t.text3);
+        }
+    }
+
+    /// A folder of more runs, closed. Its runs are counted in the
+    /// background and read only when it is opened.
+    fn row_folder(&mut self, c: &mut Canvas, r: Rect, f: &FolderInfo, cur: bool) {
+        let t = c.t;
+        let there = f.gone.is_none();
+        let hot = there && self.hot(r);
+        let k = c.anim(id(&f.name, 8), if hot { 1.0 } else { 0.0 });
+        Self::row_ground(c, r, k, cur, false);
+        let ink = if there { t.text2 } else { t.text3 };
+        glyph(c, 7, r.x + 24.0, r.y + r.h * 0.5, ink);
+        let mid = r.y + (r.h - c.ch) * 0.5;
+        let name_w = if r.w > 900.0 { r.w * 0.30 } else { r.w * 0.42 };
+        c.label(r.x + 42.0, mid, &c.fit(&f.name, Font::UiBold, name_w - 50.0), Font::UiBold, if there { t.text } else { t.text3 });
+        let what = match (&f.gone, f.runs) {
+            (Some(to), _) => format!("Moved away. It was in {}", Self::tidy(to.parent().unwrap_or(to))),
+            (None, None) => "Folder, not counted yet".to_string(),
+            (None, Some(1)) => "Folder with 1 run".to_string(),
+            (None, Some(n)) => format!("Folder with {n} runs"),
+        };
+        c.label(r.x + name_w, mid, &c.fit(&what, Font::UiSmall, r.w - name_w - 110.0), Font::UiSmall, t.text3);
+        c.label_right(r.x + r.w - 20.0, mid, &ago(f.modified), Font::UiSmall, t.text3);
+        if there {
+            self.hits.push((r, Click::Folder(f.dir.clone())));
+        } else if let (Some(to), true) = (&f.gone, self.hot(r)) {
+            self.hint(id(&f.name, 16), &format!("This is a link to {}, and that folder is not there now", Self::tidy(to)));
         }
     }
 
@@ -2114,7 +2334,7 @@ impl Shell {
         } else {
             let what = match &info.status {
                 Some(s) => {
-                    let kind = format!("{} brain · {} seeds", info.arch, s.seeds_total);
+                    let kind = format!("{} brain · {}", info.arch, if s.seeds_total == 1 { "1 seed".to_string() } else { format!("{} seeds", s.seeds_total) });
                     let kind = match &info.sweep {
                         Some((sweep, _)) => format!("{kind} · sweep {sweep}"),
                         None => kind,
@@ -2175,7 +2395,7 @@ impl Shell {
             self.armed = None;
         }
         let count = if n == 1 { "1 run".to_string() } else { format!("{n} runs") };
-        let sub = if n == 0 { "Runs moved out of the list wait here".to_string() } else { format!("{count} in {}/.trash, still whole on disk until deleted here", Self::tidy(&self.runs_root())) };
+        let sub = if n == 0 { "Runs moved out of the list wait here".to_string() } else { format!("{count} in {}/.trash, still whole on disk until deleted here", Self::tidy(&data::listed_dir(&self.root))) };
         let mut bx = w - PAD;
         let back = c.measure("Back to runs", Font::UiBold) + 30.0;
         bx -= back;
@@ -2390,6 +2610,64 @@ impl Shell {
         self.hits.push((self.span, Click::TreeAt));
     }
 
+    /// The configs that match the search, as places in `configs`: by name,
+    /// brain, or the setting a sweep goes through.
+    fn found_configs(&self) -> Vec<usize> {
+        let q = self.find_config.trim().to_lowercase();
+        let about = |i: &ConfigInfo| match (&i.sweep, &i.parsed) {
+            (Some(Ok(sw)), _) => format!("sweep {}", sw.cells.first().map(|c| c.settings.keys().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default()),
+            (_, Ok(cfg)) => cfg.brain.architecture.clone(),
+            _ => String::new(),
+        };
+        (0..self.configs.len()).filter(|&i| q.is_empty() || format!("{} {}", self.configs[i].name, about(&self.configs[i])).to_lowercase().contains(&q)).collect()
+    }
+
+    /// Keys of New run. True if the key was used.
+    fn launch_key(&mut self, key: Key) -> bool {
+        let shown = self.found_configs();
+        match key {
+            Key::Up | Key::Down => {
+                let at = shown.iter().position(|&i| i == self.config);
+                let to = match (at, key) {
+                    (Some(k), Key::Up) => k.saturating_sub(1),
+                    (Some(k), _) => (k + 1).min(shown.len().saturating_sub(1)),
+                    (None, _) => 0,
+                };
+                if let Some(&i) = shown.get(to) {
+                    self.act(Click::Config(i));
+                    self.reveal(Pane::Configs, to as f32 * CONFIG_ROW, CONFIG_ROW);
+                }
+            }
+            Key::PageUp => self.pans[Pane::File as usize] = (self.pans[Pane::File as usize] - 300.0).max(0.0),
+            Key::PageDown => self.pans[Pane::File as usize] += 300.0,
+            Key::Char('/') => self.act(Click::FindConfig),
+            Key::Esc if !self.find_config.is_empty() => {
+                self.find_config.clear();
+                self.reveal(Pane::Configs, self.config as f32 * CONFIG_ROW, CONFIG_ROW);
+            }
+            Key::Char('w') if self.configs.get(self.config).is_some_and(|c| c.sweep.is_none()) => self.act(Click::Live),
+            Key::Enter if self.can_start() => self.act(Click::Start),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Whether the chosen config can be started: it can be run, and is not
+    /// at work already.
+    fn can_start(&self) -> bool {
+        self.configs.get(self.config).is_some_and(|i| match (&i.sweep, &i.parsed) {
+            (Some(sweep), _) => sweep.is_ok(),
+            (None, Ok(cfg)) => !self.known(&runner::run_dir(&self.runs_root(), cfg)).is_some_and(|r| r.active),
+            _ => false,
+        })
+    }
+
+    /// Name a button's key inside it, at its right edge.
+    fn key_mark(&self, c: &mut Canvas, x: f32, y: f32, w: f32, key: &str, kind: Kind) {
+        let col = if kind == Kind::Primary { alpha(c.t.on_accent, 0.7) } else { c.t.text3 };
+        c.label_right(x + w - 12.0, y + (CONTROL - c.line_h(Font::MonoSmall)) * 0.5, key, Font::MonoSmall, col);
+    }
+
     fn draw_launch(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let t = c.t;
         let top = self.header(c, "New run", &format!("Configs are files in {}. The app shows them and never edits them.", Self::tidy(&self.root.join("configs"))), w - 2.0 * PAD);
@@ -2401,64 +2679,84 @@ impl Shell {
         }
         self.config = self.config.min(configs.len() - 1);
 
-        // Configs, in a card on the left.
+        // Configs, in a card on the left, with a search over them.
         let lw = 250.0;
+        let shown = self.found_configs();
         c.card(PAD, top, lw, body, RADIUS);
         c.label(PAD + 16.0, top + 14.0, "Configs", Font::UiBold, t.text);
-        c.label_right(PAD + lw - 16.0, top + 14.0, &configs.len().to_string(), Font::MonoSmall, t.text3);
-        let row = 50.0;
-        let list_top = top + 44.0;
-        let hy = c.anim(id("cfgsel", 0), list_top + self.config as f32 * row);
-        c.round(PAD + 6.0, hy, lw - 12.0, row - 4.0, RADIUS, t.selected);
-        c.rect(PAD + 6.0, hy + 10.0, 2.0, row - 24.0, t.accent);
-        for (i, info) in configs.iter().enumerate() {
-            let y = list_top + i as f32 * row;
-            if y + row > top + body - 6.0 {
-                break;
+        let count = if shown.len() == configs.len() { configs.len().to_string() } else { format!("{} of {}", shown.len(), configs.len()) };
+        c.label_right(PAD + lw - 16.0, top + 14.0, &count, Font::MonoSmall, t.text3);
+        let editing = self.edit.as_ref().filter(|e| e.field == Field::Configs).map(|e| e.text.clone());
+        let fr = Rect { x: PAD + 10.0, y: top + 40.0, w: lw - 20.0, h: CONTROL };
+        self.field(c, fr, editing.as_deref().unwrap_or(&self.find_config.clone()), "Search configs  ( / )", editing.is_some());
+        if editing.is_none() {
+            self.hits.push((fr, Click::FindConfig));
+        }
+        let row = CONFIG_ROW;
+        let list = Rect { x: PAD + 1.0, y: top + 82.0, w: lw - 2.0, h: body - 88.0 };
+        let (y0, from) = self.begin_pane(c, Pane::Configs, list, shown.len() as f32 * row, PAD + lw - 8.0);
+        if let Some(at) = shown.iter().position(|&i| i == self.config) {
+            let hy = y0 + c.anim(id("cfgsel", 0), at as f32 * row);
+            c.round(PAD + 6.0, hy, lw - 12.0, row - 4.0, RADIUS, t.selected);
+            c.rect(PAD + 6.0, hy + 10.0, 2.0, row - 24.0, t.accent);
+        }
+        if shown.is_empty() {
+            c.label(PAD + 20.0, y0 + 8.0, "No config matches", Font::UiSmall, t.text3);
+        }
+        for (k, &i) in shown.iter().enumerate() {
+            let info = &configs[i];
+            let y = y0 + k as f32 * row;
+            if y + row < list.y || y > list.y + list.h {
+                continue;
             }
             let r = Rect { x: PAD + 6.0, y, w: lw - 12.0, h: row - 4.0 };
             let chosen = i == self.config;
-            let k = c.anim(id("cfgrow", i as u64), if self.hot(r) && !chosen { 1.0 } else { 0.0 });
-            if k > 0.01 {
-                c.round(r.x, r.y, r.w, r.h, RADIUS, alpha(t.hover, k));
+            let over = c.anim(id("cfgrow", i as u64), if self.hot(r) && !chosen { 1.0 } else { 0.0 });
+            if over > 0.01 {
+                c.round(r.x, r.y, r.w, r.h, RADIUS, alpha(t.hover, over));
             }
             c.label(PAD + 20.0, y + 7.0, &c.fit(&info.name, Font::UiBold, lw - 40.0), if chosen { Font::UiBold } else { Font::Ui }, if chosen { t.text } else { t.text2 });
             let (sub, col) = match (&info.sweep, &info.parsed) {
                 (Some(Ok(sw)), _) => (format!("sweep · {} cells", sw.cells.len()), t.text3),
                 (Some(Err(_)), _) => ("sweep with an error".to_string(), t.danger),
-                (None, parsed) => match parsed {
-                Ok(cfg) => (format!("{} · {} × {} × {}", cfg.brain.architecture, cfg.population, cfg.lifetime_ticks, cfg.generations), t.text3),
-                Err(_) => ("cannot be run".to_string(), t.danger),
-                },
+                (None, Ok(cfg)) => (format!("{} · {} × {} × {}", cfg.brain.architecture, cfg.population, cfg.lifetime_ticks, cfg.generations), t.text3),
+                (None, Err(_)) => ("cannot be run".to_string(), t.danger),
             };
             c.label(PAD + 20.0, y + 25.0, &c.fit(&sub, Font::UiSmall, lw - 40.0), Font::UiSmall, col);
+            if self.hot(r) && info.sweep.is_none() && info.parsed.is_ok() {
+                self.hint(id("cfgtip", i as u64), "The brain, then creatures × ticks in a life × generations");
+            }
             self.hits.push((r, Click::Config(i)));
         }
+        self.end_pane(c, list, from);
         let info = configs[self.config].clone();
 
-        // The file itself, as written.
-        let rw = 330.0f32.min(w * 0.34);
+        // The file itself, as written. In a narrow window the summary takes
+        // its place.
         let fx = PAD + lw + GAP;
+        let rw = 330.0f32.min(w * 0.34);
         let fw = w - fx - PAD - rw - GAP;
+        let rw = if fw > 160.0 { rw } else { w - fx - PAD };
         if fw > 160.0 {
             c.card(fx, top, fw, body, RADIUS);
             let file = info.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let e = c.label(fx + 16.0, top + 14.0, &c.fit(&file, Font::UiBold, fw - 32.0), Font::UiBold, t.text);
-            let roomy = fw > 460.0;
             if e + 70.0 < fx + fw {
                 c.label(e + 8.0, top + 14.0, "read only", Font::UiSmall, t.text3);
             }
             c.rect(fx + 1.0, top + 40.0, fw - 2.0, 1.0, t.border);
             let lines: Vec<&str> = info.text.lines().collect();
             let step = c.ch + 3.0;
-            let fit = ((body - 60.0) / step).floor().max(1.0) as usize;
-            self.scroll = self.scroll.min(lines.len().saturating_sub(fit) as f32);
-            let from = self.scroll as usize;
-            let mut y = top + 50.0;
-            for (n, line) in lines.iter().enumerate().skip(from).take(fit) {
+            let page = Rect { x: fx + 1.0, y: top + 41.0, w: fw - 2.0, h: body - 48.0 };
+            let (y0, from) = self.begin_pane(c, Pane::File, page, lines.len() as f32 * step + 18.0, fx + fw - 8.0);
+            for (n, line) in lines.iter().enumerate() {
+                let y = y0 + 9.0 + n as f32 * step;
+                if y + step < page.y || y > page.y + page.h {
+                    continue;
+                }
                 c.label_right(fx + 40.0, y, &(n + 1).to_string(), Font::MonoSmall, t.text3);
                 let x = fx + 54.0;
-                let room = fx + fw - 14.0 - x;
+                let room = fx + fw - 18.0 - x;
                 let (code, comment) = line.split_once('#').map_or((*line, ""), |(a, _)| (a, &line[a.len()..]));
                 let mut e = x;
                 match code.split_once(':') {
@@ -2471,11 +2769,8 @@ impl Shell {
                 if room - (e - x) > 20.0 {
                     c.text(e, y, &c.fit(comment, Font::Mono, room - (e - x)), t.text3);
                 }
-                y += step;
             }
-            if roomy && lines.len() > fit {
-                c.label_right(fx + fw - 16.0, top + 14.0, &format!("lines {} to {} of {}", from + 1, from + fit, lines.len()), Font::UiSmall, t.text3);
-            }
+            self.end_pane(c, page, from);
         }
 
         // What starting it means, and the controls.
@@ -2518,6 +2813,7 @@ impl Shell {
             }
             y += 10.0;
             self.button(c, ix, y, Some(iw), "Start sweep", Click::Start, Kind::Primary, true);
+            self.key_mark(c, ix, y, iw, "Enter", Kind::Primary);
             y += CONTROL + 18.0;
             for para in ["Every combination of the settings above is one cell, and each cell is an ordinary run with its own frozen config. They appear under Runs.", "Starting again skips finished seeds and resumes the rest. Compare cells afterwards with: em report runs/NAME.sweep.json"] {
                 for line in wrap(c, para, Font::UiSmall, iw) {
@@ -2548,7 +2844,9 @@ impl Shell {
         let seeds = self.launch_seeds();
         let steps = cfg.population as f64 * cfg.lifetime_ticks as f64 * cfg.generations as f64 * seeds as f64;
         let dir = runner::run_dir(&self.runs_root(), &cfg);
-        let exists = self.runs.iter().find(|r| r.dir == dir).cloned();
+        let exists = self.known(&dir);
+        // It may be there and not in the list, while a study is open.
+        let there = exists.is_some() || dir.join("manifest.json").is_file();
         let rows = [
             ("Name", cfg.name.clone()),
             ("Config hash", cfg.hash().short()),
@@ -2583,14 +2881,19 @@ impl Shell {
         stepper(self, c, y, "Threads", "", if self.threads == 0 { "all".into() } else { self.threads.to_string() }, Click::Threads(-1), Click::Threads(1));
         y += CONTROL + 20.0;
         let running = exists.as_ref().is_some_and(|r| r.active);
-        let label = if exists.is_some() { "Continue run" } else { "Start run" };
+        let label = if there { "Continue run" } else { "Start run" };
         self.button(c, ix, y, Some(iw), label, Click::Start, Kind::Primary, !running);
+        if !running {
+            self.key_mark(c, ix, y, iw, "Enter", Kind::Primary);
+        }
         y += CONTROL + 10.0;
         self.button(c, ix, y, Some(iw), "Watch live", Click::Live, Kind::Secondary, true);
+        self.key_mark(c, ix, y, iw, "w", Kind::Secondary);
         y += CONTROL + 18.0;
         let note = match &exists {
             Some(r) if r.active => "This config is running now. Open it from Runs.".to_string(),
             Some(r) if r.complete() => "A finished run of this exact config exists. Continue adds any seeds it does not have yet.".to_string(),
+            None if there => "A run of this exact config exists. Continue picks it up where it is.".to_string(),
             Some(_) => "A stopped run of this exact config exists. Continue picks up from its last checkpoint.".to_string(),
             None => format!("Writes to runs/{}", dir.file_name().unwrap().to_string_lossy()),
         };

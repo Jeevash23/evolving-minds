@@ -20,6 +20,9 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - The curves of the Overview draw the lowest and the highest measured value in every column of pixels, so no peak is lost. Before, a long run was drawn from every n-th generation, and most values of a probe that is measured now and then were skipped. The readout names the generation a value was measured in.
 - With more than eight seeds the Overview draws their median inside a band that holds the middle half of them, and a paler one that holds them all. A single seed is drawn when it is chosen or pointed at.
 - The numbers of the value axis stand beside the curves, and counts are whole numbers. A click on the title of a plot shows it large. On a finished run the bars of the seed list show each seed's foraging.
+- New run lists every config, in a list of its own that scrolls, with a search. The up and down keys choose a config, `w` watches it live and Enter starts it. The wheel moves the panel under the mouse.
+- The list of runs says which folder it shows. Folders of more runs, such as studies, are listed with the number of runs in them and open with a click, and the path above the list leads back up. A link to a folder that is no longer there is marked as moved away.
+- The app shows what it has read as soon as it has it, and says what it is reading. Before, a finished run could say that it was starting. `em-view --sweep` refuses a name that is no sweep, and names those there are.
 
 ## 0.1.0, 19 December 2026
 

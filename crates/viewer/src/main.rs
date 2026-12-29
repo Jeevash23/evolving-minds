@@ -161,6 +161,7 @@ fn main() {
         return;
     }
     let shot = opt("--screenshot").map(PathBuf::from);
+    let root = project_root();
     let absolute = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|e| fail(format!("{p}: {e}")));
 
     if let Some(dir) = opt("--runs") {
@@ -174,7 +175,13 @@ fn main() {
             fail(format!("{dir} is not a run folder. It has no manifest.json"));
         }
         if let Some(parent) = run.parent() {
-            data::set_runs_dir(parent.to_path_buf());
+            // Inside the project's runs it is one of the folders the list
+            // can step through. Anywhere else it is the only one.
+            let runs = root.join("runs");
+            match parent.strip_prefix(runs.canonicalize().unwrap_or_default()) {
+                Ok(inside) => data::list_folder((!inside.as_os_str().is_empty()).then(|| runs.join(inside))),
+                Err(_) => data::set_runs_dir(parent.to_path_buf()),
+            }
         }
     }
     if let Some(file) = opt("--converge") {
@@ -185,7 +192,7 @@ fn main() {
         Some("old") => true,
         Some(other) => fail(format!("--verdict wants strict or old, not '{other}'")),
     };
-    let mut shell = Shell::new(project_root(), Arc::new(Mutex::new(data::Shared::default())));
+    let mut shell = Shell::new(root, Arc::new(Mutex::new(data::Shared::default())));
     shell.logging = shot.is_none();
     shell.old_verdict = old_verdict;
     shell.log_to = opt("--log").map(PathBuf::from);
@@ -213,6 +220,9 @@ fn main() {
         shell.seed = seed;
     }
     if let Some(name) = opt("--sweep") {
+        if !data::sweep_file(&shell.root, &name).is_file() {
+            fail(data::no_sweep(&shell.root, &name));
+        }
         shell.open_sweep(name);
     }
     if let Some(name) = opt("--screen") {
@@ -246,9 +256,16 @@ fn main() {
             // No reader thread here: read what the screen needs, twice,
             // because the first pass only learns what is wanted.
             let (w, h) = (size.0 as usize, size.1 as usize);
-            for _ in 0..2 {
+            // Counting the runs of the folders beside them has a time limit.
+            let read = |shell: &mut Shell| {
                 shell.sync();
                 data::refresh(&shell.root, &shell.shared);
+                if shell.screen == Screen::Runs && data::count_folders(&shell.root, std::time::Duration::from_secs(5), false) {
+                    data::refresh(&shell.root, &shell.shared);
+                }
+            };
+            for _ in 0..2 {
+                read(&mut shell);
             }
             if let Some(at) = opt("--hover") {
                 let (x, y) = at.split_once(',').unwrap_or_else(|| fail("--hover wants X,Y"));
@@ -259,8 +276,17 @@ fn main() {
             if let Some(keys) = opt("--keys") {
                 // Keys act on what is on screen, so draw it once first.
                 shell.draw(&mut canvas, w as f32, h as f32);
-                shell.script(&keys);
-                data::refresh(&shell.root, &shell.shared);
+                for key in keys.split_whitespace() {
+                    shell.script(key);
+                    // A key that opened a folder needs its list before the next.
+                    if !shell.listed() {
+                        read(&mut shell);
+                    }
+                    shell.draw(&mut canvas, w as f32, h as f32);
+                }
+                for _ in 0..2 {
+                    read(&mut shell);
+                }
             }
             if let Some(clicks) = opt("--click") {
                 // Clicks land on what is on screen, one after the other.
@@ -270,8 +296,7 @@ fn main() {
                     shell.mouse_down(x.parse().unwrap_or_else(|_| fail("--click wants X,Y")), y.parse().unwrap_or_else(|_| fail("--click wants X,Y")));
                     shell.mouse_up();
                     for _ in 0..2 {
-                        shell.sync();
-                        data::refresh(&shell.root, &shell.shared);
+                        read(&mut shell);
                     }
                 }
             }

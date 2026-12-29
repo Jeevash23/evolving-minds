@@ -407,8 +407,13 @@ impl Shell {
         let name = self.sweep_name.clone().unwrap_or_default();
         let Some(sw) = self.sweep.clone() else {
             let top = self.header(c, if name.is_empty() { "Sweep" } else { &name }, "A sweep on a grid over its axes", full);
-            let (title, text) = if name.is_empty() { ("No sweep open", "Open one from the list of runs. Point at a sweep and press its grid button, or choose it with the arrow keys and press g.") } else { ("Reading the sweep", "Every seed of every cell is read from its logs. A large sweep takes a few seconds.") };
-            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, title, text);
+            let wrong = self.sweep_error.clone().filter(|e| e.0 == name);
+            let (title, text) = match wrong {
+                _ if name.is_empty() => ("No sweep open", "Open one from the list of runs. Point at a sweep and press its grid button, or choose it with the arrow keys and press g.".to_string()),
+                Some((_, e)) => ("This sweep cannot be shown", format!("{}{}.", e[..1].to_uppercase(), &e[1..])),
+                None => ("Reading the sweep", "Every seed of every cell is read from its logs. A large sweep takes a few seconds.".to_string()),
+            };
+            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, title, &text);
             return;
         };
         let sw: &SweepData = &sw;

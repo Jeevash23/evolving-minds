@@ -257,6 +257,13 @@ pub fn run(app: Shell, title: String, size: (u32, u32)) {
         crate::data::refresh(&root, &shared);
         std::thread::sleep(std::time::Duration::from_millis(700));
     });
+    // The runs in each folder are counted on a third, because a big folder
+    // or one on a slow drive takes a while.
+    let root = app.root.clone();
+    std::thread::spawn(move || loop {
+        crate::data::count_folders(&root, std::time::Duration::MAX, true);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    });
     let wayland = std::env::var("EM_VIEW_BACKEND").is_ok_and(|v| v == "wayland");
     let conf = conf::Conf {
         window_title: title,

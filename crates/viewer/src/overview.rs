@@ -131,7 +131,7 @@ impl Shell {
             c.label(e + 10.0, r.y + 10.0, &c.fit(&about, Font::UiSmall, right - e - 10.0), Font::UiSmall, t.text3);
             // Logs are written at checkpoints, so a young run has no curves yet.
             let nothing_yet = run.seeds.iter().all(|s| s.series[0].is_empty());
-            c.label_mid(g.x + g.w * 0.5, g.y + g.h * 0.5 - c.ch * 0.5, if nothing_yet { "Curves appear at the first checkpoint" } else { "Not measured in this run" }, Font::UiSmall, t.text3);
+            c.label_mid(g.x + g.w * 0.5, g.y + g.h * 0.5 - c.ch * 0.5, if run.openness_pending && SERIES[k].0.starts_with("openness:") { "Asking em openness" } else if nothing_yet { "Curves appear at the first checkpoint" } else { "Not measured in this run" }, Font::UiSmall, t.text3);
             return;
         };
         let (mut lo, mut hi) = (least, most);
@@ -267,9 +267,16 @@ impl Shell {
     pub(super) fn draw_run(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let t = c.t;
         let Some(info) = self.info() else {
-            let top = self.header(c, "Run", "Curves across generations for every seed", w - 2.0 * PAD);
-            let (title, text) = if self.run_dir.is_some() { ("Starting", "The run appears here as soon as its first files are written.") } else { ("No run open", "Pick one from Runs, or start one from New run.") };
-            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, title, text);
+            let name = self.run_dir.as_ref().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string());
+            let top = self.header(c, name.as_deref().map_or("Run", |n| split_name(n).0), "Curves across generations for every seed", w - 2.0 * PAD);
+            let (title, text) = match &self.run_dir {
+                // A folder that is there is being read. One that is not is
+                // the folder of a run that was started a moment ago.
+                Some(d) if d.join("manifest.json").is_file() => ("Reading the run", format!("From {}.", Self::tidy(d))),
+                Some(_) => ("Starting", "The run appears here as soon as its first files are written.".to_string()),
+                None => ("No run open", "Pick one from Runs, or start one from New run.".to_string()),
+            };
+            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, title, &text);
             return;
         };
         let (state, col) = self.state(&t, &info);
@@ -344,7 +351,9 @@ impl Shell {
 
         let body = h - top - 20.0;
         let Some(run) = self.run.clone() else {
-            self.blank(c, Rect { x: 0.0, y: top, w, h: body }, "Reading logs", "Curves appear once the first checkpoint has been written.");
+            let n = info.status.as_ref().map_or(0, |s| s.seeds_total);
+            let text = info.error.clone().unwrap_or_else(|| format!("The logs of {} are being read.", if n == 1 { "1 seed".to_string() } else { format!("{n} seeds") }));
+            self.blank(c, Rect { x: 0.0, y: top, w, h: body }, if info.error.is_some() { "This run cannot be read" } else { "Reading the curves" }, &text);
             return;
         };
 
