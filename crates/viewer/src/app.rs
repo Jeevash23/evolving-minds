@@ -2067,9 +2067,10 @@ impl App {
         c.label(tagx + 5.0, ay - 1.0, &tag, Font::MonoSmall, t.well);
     }
 
-    /// Learning within a life: the share of good ones among the bites of
-    /// everyone, from none to all, beside the share of the food there that
-    /// is good. Someone who takes whatever comes stays on that thin line.
+    /// Choice within a life: the share of good ones among the bites of
+    /// everyone, from none to all. It rises with learning, and also when bad
+    /// choosers die. Beside it is the share of the food there that is
+    /// good. Someone who takes whatever comes stays on that thin line.
     /// Each bite of the chosen creature is a dot, at the top if it was good
     /// and at the foot if it was bad.
     fn draw_choice(&self, c: &mut Canvas, r: Rect, x: f32) {
