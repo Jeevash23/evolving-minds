@@ -139,6 +139,14 @@ enum Row {
     Folder(FolderInfo),
 }
 
+/// What the foraging of a run list is called. It is the one number of the
+/// latest generation, and the grid of a sweep has the mean of the last five.
+fn last_foraging(eco: bool) -> &'static str {
+    if eco { "Foraging, last epoch" } else { "Foraging, last gen" }
+}
+
+/// Mean over the seeds of their foraging in the latest generation each has
+/// lived, which is what the progress file of a seed holds.
 fn foraging(info: &RunInfo) -> Option<f64> {
     let s = info.status.as_ref()?;
     let v: Vec<f64> = s.seeds.iter().map(|p| p.foraging).filter(|f| f.is_finite()).collect();
@@ -2300,13 +2308,13 @@ impl Shell {
             }
             if hot && mx >= qx && mx < qx + sq + 3.0 {
                 let what = order[j].sweep.as_ref().map_or("", |s| s.1.as_str());
-                let value = v.map_or("nothing logged yet".to_string(), |v| format!("foraging {}", num(v, 2)));
+                let value = v.map_or("nothing logged yet".to_string(), |v| format!("foraging {} in the last {}", num(v, 2), if order[j].eco { "epoch" } else { "generation" }));
                 self.hint(id(name, 1000 + j as u64), &format!("{what}  ·  {value}. One square for each cell, from pale at zero to dark at the best. Hollow is zero or less"));
             }
         }
         if wide && hi.is_finite() {
             let bx = sx + room + 36.0;
-            c.label(bx, r.y + 10.0, "Foraging", Font::UiSmall, t.text3);
+            c.label(bx, r.y + 10.0, last_foraging(cells.iter().any(|x| x.eco)), Font::UiSmall, t.text3);
             c.text(bx, r.y + 30.0, &if hi > lo { format!("{} to {}", num(lo, 2), num(hi, 2)) } else { num(hi, 2) }, t.text);
         }
         self.hits.push((r, Click::Group(name.to_string())));
@@ -2355,8 +2363,8 @@ impl Shell {
             self.progress(c, id(&info.name, 1), bx.max(e) + 14.0, r.y + r.h * 0.5 - 3.0, bw - 40.0, done as f32 / want.max(1) as f32, if info.complete() { t.text3 } else { col });
             if wide {
                 let sx = bx + bw + 36.0;
-                c.label(sx, mid, "Foraging", Font::UiSmall, t.text3);
-                c.text(sx + 70.0, mid, &foraging(info).map_or("--".to_string(), |v| num(v, 2)), t.text);
+                let e = c.label(sx, mid, last_foraging(info.eco), Font::UiSmall, t.text3);
+                c.text(e + 12.0, mid, &foraging(info).map_or("--".to_string(), |v| num(v, 2)), t.text);
             }
         }
         if info.error.is_none() {
@@ -2433,12 +2441,12 @@ impl Shell {
                 self.progress(c, id(&info.name, 1), bx, vy + 5.0, bw, frac, if info.complete() { t.text3 } else { col });
                 if wide {
                     let mean = |v: Vec<f64>| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
-                    let stats = [("Foraging", num(mean(s.seeds.iter().map(|p| p.foraging).collect()), 2)), ("Learning index", num(mean(s.seeds.iter().filter_map(|p| p.learning_index_mean).collect()), 3))];
+                    let stats = [(last_foraging(info.eco), num(mean(s.seeds.iter().map(|p| p.foraging).collect()), 2)), ("Learning index", num(mean(s.seeds.iter().filter_map(|p| p.learning_index_mean).collect()), 3))];
                     let mut sx = bx + bw + 36.0;
                     for (label, value) in stats {
                         c.label(sx, ly, label, Font::UiSmall, t.text3);
                         c.text(sx, vy, &value, t.text);
-                        sx += 112.0;
+                        sx += c.measure(last_foraging(true), Font::UiSmall) + 24.0;
                     }
                 }
             }

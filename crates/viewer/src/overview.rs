@@ -382,7 +382,7 @@ impl Shell {
         let many = run.seeds.len() > MANY;
         c.card(PAD, top, lw, body, RADIUS);
         c.label(PAD + 16.0, top + 14.0, "Seeds", Font::UiBold, t.text);
-        c.label_right(PAD + lw - 16.0, top + 14.0, "foraging", Font::UiSmall, t.text3);
+        c.label_right(PAD + lw - 16.0, top + 14.0, last_foraging(info.eco), Font::UiSmall, t.text3);
         let row = SEED_ROW;
         let status = info.status.as_ref();
         let progress = |seed: u32| status.and_then(|st| st.seeds.iter().find(|p| p.seed == seed));

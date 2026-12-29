@@ -14,7 +14,7 @@ use em_engine::runner::{HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, LEARNER_INDEX};
 pub(super) const MEASURES: [(&str, &str); 7] = [
     ("Learners", "Seeds whose learning index is above 0.1. The index is each run's own probe, averaged over its last tenth. A dot is one seed"),
     ("Learning index", "Mean learning index over the seeds of a cell, from each run's own probe. A dot is one seed"),
-    ("Foraging", "Mean net energy from food per creature, over each seed's last five generations. A dot is one seed"),
+    ("Foraging, last 5", "Mean net energy from food per creature, over each seed's last five generations. A dot is one seed"),
     ("Progress", "Generations done, of those asked for, over all the seeds of a cell, and how many seeds are finished"),
     // How alike the seeds of a cell ended, read from an em converge reply.
     ("Alike: behaviour", "Seeds of a cell that choose by the good cue in the home test, and how many pairs of seeds share a verdict, from em converge. A dot is one seed, at its share of approaches to good food, and a seed right of the line chooses. The stricter verdict leads, a share above 0.6, with the count by the old line of 0.5 under it. v leads with the old one"),
@@ -383,7 +383,7 @@ impl Shell {
         if wrong > 0 {
             s += &format!(", {wrong} learn the wrong way round");
         }
-        s += &format!(". Mean index {}, foraging {}", num(mean(&index).unwrap_or(0.0), 3), num(mean(&forage).unwrap_or(0.0), 2));
+        s += &format!(". Mean index {}, foraging {} over the last five generations", num(mean(&index).unwrap_or(0.0), 3), num(mean(&forage).unwrap_or(0.0), 2));
         if opens {
             s += ". Click to open the run";
         }
