@@ -43,6 +43,8 @@ cargo build --release
 
 This gives `target/release/em` and `target/release/em-view`. The CPU is the reference backend and is used unless you ask for another. The GPU backend is optional and runs through Vulkan, so it needs a Vulkan-capable card and is not available on a Mac. `em gpu` says whether it found one.
 
+`scripts/install.sh` copies both programs to `~/.local/opt/evolving-minds`, or to a folder you name. Point a launcher or an MCP client there, and it still works when `target/` is cleaned. Run it again after each build.
+
 For x86_64 Linux there is also a ready-built archive on the [releases page](https://github.com/Jeevash23/evolving-minds/releases), with both programs, the example configs and the docs. Run `em selfcheck` from it to confirm it gives the reference bytes on your machine.
 
 ## A first run
