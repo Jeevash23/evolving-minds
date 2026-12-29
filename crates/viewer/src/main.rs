@@ -77,6 +77,13 @@ fn project_root() -> PathBuf {
     exe.as_deref().and_then(|e| e.ancestors().nth(3)).filter(|r| r.join("configs").is_dir()).map(Path::to_path_buf).unwrap_or(here)
 }
 
+/// The way from the project's runs to a folder in them, which is empty for
+/// the runs themselves. None for a folder elsewhere, and in a project that
+/// has no runs yet. `dir` has its links resolved.
+fn inside(runs: &Path, dir: &Path) -> Option<PathBuf> {
+    dir.strip_prefix(runs.canonicalize().ok()?).ok().map(Path::to_path_buf)
+}
+
 /// Every option the app takes. Each is followed by a value.
 const OPTIONS: [&str; 19] = [
     "--live", "--run", "--seed", "--screen", "--sweep", "--runs", "--converge", "--verdict", "--interventions", "--log", "--do", "--screenshot", "--keys", "--click", "--hover", "--size", "--theme", "--sidebar",
@@ -109,7 +116,23 @@ fn mistake(args: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::mistake;
+    use super::{inside, mistake};
+    use std::path::{Path, PathBuf};
+
+    /// A run opened with --run is listed with the runs beside it. In a
+    /// project with no runs folder that is never a folder of the project.
+    #[test]
+    fn a_run_elsewhere_is_not_taken_for_one_of_the_project() {
+        let at = std::env::temp_dir().join(format!("em-view-inside-{}", std::process::id()));
+        std::fs::create_dir_all(at.join("elsewhere")).unwrap();
+        let at = at.canonicalize().unwrap();
+        let runs = at.join("runs");
+        assert_eq!(inside(&runs, &at.join("elsewhere")), None);
+        std::fs::create_dir_all(runs.join("study")).unwrap();
+        assert_eq!(inside(&runs, &at.join("elsewhere")), None);
+        assert_eq!((inside(&runs, &runs), inside(&runs, &runs.join("study"))), (Some(PathBuf::new()), Some(Path::new("study").to_path_buf())));
+        let _ = std::fs::remove_dir_all(at);
+    }
 
     #[test]
     fn a_mistyped_option_is_said_and_opens_nothing() {
@@ -183,9 +206,9 @@ fn main() {
             // Inside the project's runs it is one of the folders the list
             // can step through. Anywhere else it is the only one.
             let runs = root.join("runs");
-            match parent.strip_prefix(runs.canonicalize().unwrap_or_default()) {
-                Ok(inside) => data::list_folder((!inside.as_os_str().is_empty()).then(|| runs.join(inside))),
-                Err(_) => data::set_runs_dir(parent.to_path_buf()),
+            match inside(&runs, parent) {
+                Some(part) => data::list_folder((!part.as_os_str().is_empty()).then(|| runs.join(part))),
+                None => data::set_runs_dir(parent.to_path_buf()),
             }
         }
     }
