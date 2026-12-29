@@ -13,7 +13,7 @@ impl Place {
         let dir = std::env::temp_dir().join(format!("em-command-line-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("small.yaml"), "name: small\nseeds: 3\nworld: { size: [32, 32], food_count: 64 }\npopulation: 32\nlifetime_ticks: 60\ngenerations: 6\nbrain: { architecture: recurrent, max_hidden: 6 }\nprobes: [learning]\nprobe: { version: 2, sample: 16 }\nlog: { checkpoint_every: 2, replay_every: 0 }\n").unwrap();
+        std::fs::write(dir.join("small.yaml"), "name: small\nseeds: 3\nworld: { size: [32, 32], food_count: 64 }\npopulation: 32\nlifetime_ticks: 60\ngenerations: 6\nbrain: { architecture: recurrent, max_hidden: 6 }\nprobes: [learning]\nprobe: { version: 2, sample: 32 }\nlog: { checkpoint_every: 2, replay_every: 0 }\n").unwrap();
         Place(dir)
     }
     fn em(&self, args: &str) -> Output {
@@ -99,4 +99,28 @@ fn a_copied_run_is_not_resumed_into_another_folder() {
     let out = Command::new(env!("CARGO_BIN_EXE_em")).args(["resume", ".", "--json", "--quiet"]).current_dir(p.path(&run)).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     assert_eq!(at(&run), 6);
+}
+
+#[test]
+fn the_learning_probe_reads_the_checkpoint_it_is_asked_for() {
+    let p = Place::new("checkpoint");
+    let run = folder(&p.ask("run small.yaml --seed 0"));
+    // The run probed all 32 creatures in every generation, so a reading of
+    // the same population is the number in its log.
+    let logged = p.ask(&format!("series {run} --col learning_index_mean"))["seeds"]["0"].as_array().unwrap().clone();
+    for gen in [0, 2, 4] {
+        let v = p.ask(&format!("probe score {run} --checkpoint {gen}"));
+        assert_eq!(v["generation"], gen);
+        assert!((v["score"]["index_mean"].as_f64().unwrap() - logged[gen].as_f64().unwrap()).abs() < 1e-9, "generation {gen}: {} and {}", v["score"]["index_mean"], logged[gen]);
+    }
+    assert_eq!(p.ask(&format!("probe score {run}"))["generation"], 6, "the latest without the option");
+    p.refused(&format!("probe score {run} --checkpoint 3"));
+
+    // The same with the run's predators in the arena.
+    let small = std::fs::read_to_string(p.path("small.yaml")).unwrap();
+    std::fs::write(p.path("hunted.yaml"), small.replace("name: small", "name: hunted") + "body: { social_vision: true }\npredators: { count: 2, evolved: true }\n").unwrap();
+    let run = folder(&p.ask("run hunted.yaml --seed 0"));
+    assert_eq!(p.ask(&format!("probe score {run} --predators --checkpoint 2"))["generation"], 2);
+    assert_eq!(p.ask(&format!("probe score {run} --predators"))["generation"], 6);
+    assert!(p.refused(&format!("probe score {run} --predators --checkpoint 0")).contains("started from"));
 }

@@ -8,6 +8,7 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - `em` refuses an option the command does not have, and an option whose value is missing. Before, it ignored them and ran something else. `em learners --score` takes the probe versions 1 and 2 only.
 - `em --version`.
 - `em resume` refuses a run folder that was copied or renamed. Before, it wrote into the folder with the original name and said it was done.
+- `em probe score --checkpoint` is honoured by the learning probe, with and without `--predators`. Before, it took the latest checkpoint whatever was asked for.
 
 ## 0.1.0, 19 December 2026
 

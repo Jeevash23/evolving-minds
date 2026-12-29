@@ -57,10 +57,10 @@ Probes
                        [--fitness learned-then-reversed|index]   with --probe reversal: the smaller of the reversal
                        index and the score before the swap (the default), or the index alone (the older rule)
                        [--save GENOMES]   keep the trained population, to seed runs with
-  em probe score <run-dir> [--seed K]  the learning probe on the latest checkpoint
+  em probe score <run-dir> [--seed K] [--checkpoint GEN]   the learning probe on a checkpoint, the latest
+                       if none is named. --checkpoint 0 is the population the run started from
   em probe score <run-dir> [--seed K] --probe memory,side [--checkpoint GEN]   probes of the battery on every
-                       creature of a checkpoint, whether or not the run listed them. --checkpoint 0 is
-                       the population the run started from
+                       creature of a checkpoint, whether or not the run listed them
                        calibrate, train and score --probe take --lived: memory, reversal, detour,
                        homing, detour2 and homing2 start each trial from a brain that has lived a
                        short life, not from a newborn. In a run it is probe.lived: true
@@ -987,52 +987,51 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                     }
                     let (cfg, m) = runner::load_run(&dir)?;
                     let seed = a.get("seed", *m.seeds.first().ok_or("run has no seeds")?)?;
+                    let checkpoint = a.opt.get("checkpoint").map(|g| g.parse::<u32>().map_err(|_| format!("--checkpoint: '{g}' is not a generation"))).transpose()?;
                     if a.has("predators") {
                         // The same probe with the run's predators in its arena.
-                        let v = learners::score_with(&dir, seed, a.get("probe-version", 2)?, None, true)?;
+                        if checkpoint == Some(0) {
+                            return Err("--checkpoint 0 is the population the run started from, and no checkpoint holds the predators of that moment. Leave out --predators, or give a later checkpoint".into());
+                        }
+                        let v = learners::score_with(&dir, seed, a.get("probe-version", 2)?, checkpoint, true)?;
                         let (s, p) = (&v["score"], &v["predators"]);
                         let f = |x: &Value| x.as_f64().unwrap_or(f64::NAN);
                         let text = format!("seed {seed} generation {}: learning index mean {:+.3} median {:+.2}, shift {:+.3}, innate bias {:+.3}\nwith the run's {} {} predators kept, as {} in the arena ({} would keep the home world's number for its area). They caught {} creatures over the trials", v["generation"], f(&s["index_mean"]), f(&s["index_median"]), f(&s["shift_mean"]), f(&s["bias_mean"]), p["at_home"], p["kind"].as_str().unwrap_or(""), p["in_arena"], p["for_home_density"], p["caught"]);
                         return Ok((v, text));
                     }
                     let sdir = runner::seed_dir(&dir, seed);
+                    let cfg = Arc::new(cfg);
+                    let mut run = Run::new(cfg.clone(), seed);
+                    // Generation 0 has no checkpoint. It is the population
+                    // the run started from: random, or the genomes the
+                    // run was seeded with, which it keeps a copy of.
+                    let path = if checkpoint == Some(0) {
+                        let kept = dir.join("init-genomes.bin");
+                        if !cfg.genome.init_from.is_empty() {
+                            let (g, saved) = store::read_genomes(&kept)?;
+                            if g != run.genome_len() || saved.is_empty() {
+                                return Err(format!("{}: the genomes do not fit this run's brain", kept.display()));
+                            }
+                            let m = saved.len() / g;
+                            for (i, row) in run.genomes.chunks_exact_mut(g).enumerate() {
+                                row.copy_from_slice(&saved[(i % m) * g..(i % m + 1) * g]);
+                            }
+                        }
+                        if cfg.genome.init_from.is_empty() { dir.join("config.yaml") } else { kept }
+                    } else {
+                        let path = match checkpoint {
+                            Some(g) => store::checkpoint_path(&sdir, g),
+                            None => store::list_checkpoints(&sdir).pop().ok_or("no checkpoint yet for this seed")?,
+                        };
+                        let c = store::read_checkpoint(&path, &run.hash, seed)?;
+                        run.restore(c.gen, c.genomes, c.parents, c.roots, c.good_early, c.good_late);
+                        path
+                    };
                     if let Some(list) = a.opt.get("probe") {
                         // Probes of the battery on every creature of a
                         // checkpoint, whether or not the run listed them.
-                        let cfg = Arc::new(cfg);
-                        let mut run = Run::new(cfg.clone(), seed);
-                        // Generation 0 has no checkpoint. It is the population
-                        // the run started from: random, or the genomes the
-                        // run was seeded with, which it keeps a copy of.
-                        let path = if a.opt.get("checkpoint").map(String::as_str) == Some("0") {
-                            let kept = dir.join("init-genomes.bin");
-                            if !cfg.genome.init_from.is_empty() {
-                                let (g, saved) = store::read_genomes(&kept)?;
-                                if g != run.genome_len() || saved.is_empty() {
-                                    return Err(format!("{}: the genomes do not fit this run's brain", kept.display()));
-                                }
-                                let m = saved.len() / g;
-                                for (i, row) in run.genomes.chunks_exact_mut(g).enumerate() {
-                                    row.copy_from_slice(&saved[(i % m) * g..(i % m + 1) * g]);
-                                }
-                            }
-                            if cfg.genome.init_from.is_empty() { dir.join("config.yaml") } else { kept }
-                        } else {
-                            let path = match a.opt.get("checkpoint") {
-                                Some(_) => store::checkpoint_path(&sdir, a.get("checkpoint", 0u32)?),
-                                None => store::list_checkpoints(&sdir).pop().ok_or("no checkpoint yet for this seed")?,
-                            };
-                            let c = store::read_checkpoint(&path, &run.hash, seed)?;
-                            run.restore(c.gen, c.genomes, c.parents, c.roots, c.good_early, c.good_late);
-                            path
-                        };
                         return score_battery(a, &cfg, &run, list, seed, path.display().to_string(), run.good_late);
                     }
-                    let path = store::list_checkpoints(&sdir).pop().ok_or("no checkpoint yet for this seed")?;
-                    let cfg = Arc::new(cfg);
-                    let mut run = Run::new(cfg.clone(), seed);
-                    let c = store::read_checkpoint(&path, &run.hash, seed)?;
-                    run.restore(c.gen, c.genomes, c.parents, c.roots, c.good_early, c.good_late);
                     let mut p = learning_probe(a, &cfg, &run)?;
                     p.run(run.brain.as_ref(), &run.genomes, run.gen_key().derive(em_engine::key::tag::PROBE), cfg.bad_bite_at(run.gen));
                     let s = p.score();
