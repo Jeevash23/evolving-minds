@@ -878,7 +878,7 @@ impl App {
     /// canvas and sets its offset.
     pub fn draw(&mut self, c: &mut Canvas, w: f32, h: f32) {
         self.unit_hits.clear();
-        let (bar, foot, time_h) = (40.0, 30.0, if h < SHORT { 118.0 } else { 152.0 });
+        let (bar, foot, time_h) = (40.0, 30.0, if h < SHORT { 112.0 } else { 138.0 });
         let side = (h - bar - foot - time_h).min(w * 0.56).max(100.0);
         self.world_rect = Rect { x: 0.0, y: bar, w: side, h: side };
         let t = c.t;
@@ -2007,7 +2007,7 @@ impl App {
         let tx = |tick: f32| plot.x + plot.w * tick / life;
         // Two lanes of what there is and one of how well it is chosen, which
         // is as tall as both.
-        let short = r.h < 130.0;
+        let short = r.h < 120.0;
         let choice = 50.0;
         let lane = (plot.h - c.ch - 6.0 - choice) / if short { 1.0 } else { 2.0 };
         // Early and late phase, marked with the cue that is good in each.
