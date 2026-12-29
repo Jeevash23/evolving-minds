@@ -514,6 +514,7 @@ fn replay_verifies_and_interventions_branch_reproducibly() {
     s.seek(250);
     s.seek(120);
     assert_eq!(s.run.world.digest(), recorded);
+    assert!(!log.exists(), "only looking must write nothing beside the run");
 
     // Branch: knock out a neuron and drop food, then run on.
     s.set_watch(Some(5));
@@ -521,6 +522,8 @@ fn replay_verifies_and_interventions_branch_reproducibly() {
     s.intervene(Action::DropFood { x: 3.0, y: 4.0, cue: 1 });
     s.seek(260);
     assert_eq!(s.check(), Check::Branch(120));
+    let kinds: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kinds, ["session", "knockout", "drop_food"]);
     let branch = s.run.world.digest();
     assert!(s.trace.len() > 0);
     let l = s.run.brain.layout();

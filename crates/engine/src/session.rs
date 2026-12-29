@@ -147,6 +147,9 @@ pub struct Session {
     pub watch: Option<usize>,
     pub trace: Trace,
     log: Option<PathBuf>,
+    /// The line that names this session is in the log. It is written with the
+    /// first intervention, so looking at a run writes nothing beside it.
+    headed: bool,
     /// For a life from a checkpoint: how it compares with the log, and what
     /// the log says of it.
     relived: Option<Against>,
@@ -155,12 +158,9 @@ pub struct Session {
 
 impl Session {
     fn start(run: Run, source: String, digests: Vec<u64>, log: Option<PathBuf>) -> Session {
-        let mut s = Session { run, source, digests, diverged: None, interventions: Vec::new(), keyframes: Vec::new(), alive_hist: Vec::new(), energy_hist: Vec::new(), bites_hist: Vec::new(), food_hist: Vec::new(), bites: Vec::new(), watch: None, trace: Trace::default(), log, relived: None, logged: None };
+        let mut s = Session { run, source, digests, diverged: None, interventions: Vec::new(), keyframes: Vec::new(), alive_hist: Vec::new(), energy_hist: Vec::new(), bites_hist: Vec::new(), food_hist: Vec::new(), bites: Vec::new(), watch: None, trace: Trace::default(), log, headed: false, relived: None, logged: None };
         s.run.begin_generation();
         s.reset_history();
-        s.log_line(&serde_json::json!({
-            "kind": "session", "source": s.source, "config_hash": s.run.hash.hex(), "seed": s.run.seed, "generation": s.run.gen,
-        }));
         s
     }
 
@@ -479,15 +479,22 @@ impl Session {
         (self.relived, self.logged) = (None, None);
         self.run.begin_generation();
         self.reset_history();
-        self.log_line(&serde_json::json!({ "kind": "generation", "generation": self.run.gen }));
+        if self.headed {
+            self.log_line(&serde_json::json!({ "kind": "generation", "generation": self.run.gen }));
+        }
         if self.watch.is_some() {
             self.rebuild(0);
         }
     }
 
-    fn log_line(&self, v: &serde_json::Value) {
+    fn log_line(&mut self, v: &serde_json::Value) {
         let Some(path) = &self.log else { return };
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            if !self.headed {
+                let head = serde_json::json!({ "kind": "session", "source": self.source, "config_hash": self.run.hash.hex(), "seed": self.run.seed, "generation": self.run.gen });
+                let _ = writeln!(f, "{head}");
+                self.headed = true;
+            }
             let _ = writeln!(f, "{v}");
         }
     }
