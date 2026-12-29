@@ -113,6 +113,62 @@ pub fn converge_file(root: &Path, name: &str) -> PathBuf {
     CONVERGE.get().cloned().unwrap_or_else(|| listed_dir(root).join(format!("{name}.converge.json")))
 }
 
+/// What the final population of one seed does with its brain whole and with
+/// each part of it silenced, from an `em converge` reply.
+#[derive(Clone, Debug)]
+pub struct Tested {
+    pub seed: u32,
+    /// Share of approaches to good food in the worse of its test lives, and
+    /// net bites a creature, with the brain whole.
+    pub share: f64,
+    pub net: f64,
+    pub eats: bool,
+    /// The same two numbers without each part, by the name of the part.
+    pub without: Vec<(String, f64, f64)>,
+    /// The parts without which an eater gets less than half its net bites,
+    /// as places in `without`.
+    eating: Vec<usize>,
+}
+
+/// How a population lives: it chooses its food by cue, or it only eats well,
+/// or neither. With the parts it needs for that, as places in its list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Way {
+    Chooses(Vec<usize>),
+    Eats(Vec<usize>),
+    Neither,
+}
+
+impl Tested {
+    fn read(p: &serde_json::Value) -> Option<Tested> {
+        let f = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+        let list = p["lesions"].as_array()?;
+        let plain = |name: &str| name.trim_end_matches(" silenced").trim_end_matches(" off").to_string();
+        let named = |v: &serde_json::Value| list.iter().position(|l| l["lesion"] == *v);
+        Some(Tested {
+            seed: p["seed"].as_u64()? as u32,
+            share: f(&p["behaviour"]["worst_approach_share"]),
+            net: f(&p["behaviour"]["mean_net_bites"]),
+            eats: p["behaviour"]["eats"] == true,
+            without: list.iter().map(|l| (plain(l["lesion"].as_str().unwrap_or("")), f(&l["worst_approach_share"]), f(&l["mean_net_bites"]))).collect(),
+            eating: p["eating_parts"].as_array().into_iter().flatten().filter_map(named).collect(),
+        })
+    }
+
+    /// The solution of this population, as `em converge` has it, by a line
+    /// on the approach share. A chooser needs the parts without which it no
+    /// longer passes that line.
+    pub fn way(&self, line: f64) -> Way {
+        if self.share > line {
+            Way::Chooses((0..self.without.len()).filter(|&k| self.without[k].1 <= line).collect())
+        } else if self.eats {
+            Way::Eats(self.eating.clone())
+        } else {
+            Way::Neither
+        }
+    }
+}
+
 /// How alike the seeds of one cell ended, from an `em converge` reply.
 #[derive(Clone, Default)]
 pub struct Alike {
@@ -133,6 +189,8 @@ pub struct Alike {
     /// verdict, and which seed each is.
     pub shares: Vec<f64>,
     pub seeds: Vec<u32>,
+    /// Its populations with each part of the brain silenced.
+    pub tested: Vec<Tested>,
     /// Whether the reply compared its populations by the old verdict. The
     /// solutions and the wiring of chooser pairs follow the reply's rule.
     pub by_old_rule: bool,
@@ -160,8 +218,8 @@ pub(crate) fn load_converge(file: &Path) -> Option<std::collections::HashMap<Str
     let mut out = std::collections::HashMap::new();
     for cell in reply["cells"].as_array()? {
         let folder = Path::new(cell["run_dir"].as_str()?).file_name()?.to_string_lossy().to_string();
-        let all = reply["populations"].as_array().into_iter().flatten().filter(|x| x["cell"] == cell["cell"]);
-        let (shares, seeds) = all.map(|x| (f(&x["behaviour"]["worst_approach_share"]), x["seed"].as_u64().unwrap_or(0) as u32)).filter(|x| !x.0.is_nan()).unzip();
+        let all = || reply["populations"].as_array().into_iter().flatten().filter(|x| x["cell"] == cell["cell"]);
+        let (shares, seeds) = all().map(|x| (f(&x["behaviour"]["worst_approach_share"]), x["seed"].as_u64().unwrap_or(0) as u32)).filter(|x| !x.0.is_nan()).unzip();
         out.insert(folder, Alike {
             populations: cell["populations"].as_u64().unwrap_or(0),
             choosers: cell["choosers"].as_u64().unwrap_or(0),
@@ -174,6 +232,7 @@ pub(crate) fn load_converge(file: &Path) -> Option<std::collections::HashMap<Str
             wiring_distance: f(&cell["all_pairs"]["wiring"]["total"]["distance"]),
             shares,
             seeds,
+            tested: all().filter_map(Tested::read).collect(),
             // A reply made before the stricter verdict led says nothing, and used the old one.
             by_old_rule: reply["lead"].as_str() != Some("strict"),
         });

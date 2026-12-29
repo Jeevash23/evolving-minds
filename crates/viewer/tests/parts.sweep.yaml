@@ -1,0 +1,10 @@
+# The sweep behind parts-converge.json, a reply of em converge in which some
+# seeds choose by cue and lose it when a part of the brain is silenced. Made
+# with this file in the project folder:
+#   em sweep crates/viewer/tests/parts.sweep.yaml
+#   em converge runs/parts.sweep.json --summary --out parts-converge.json
+name: parts
+base: ../../../configs/ability-train.yaml
+seeds: 8
+axes:
+  world.fixity: [1.0, 0.5]

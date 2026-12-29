@@ -8,7 +8,7 @@
 
 use super::overview::{band, curve, figure, measured_near};
 use super::*;
-use crate::data::{Curve, SweepCell, SweepData};
+use crate::data::{Alike, Curve, SweepCell, SweepData, Tested, Way};
 use em_engine::runner::{HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, LEARNER_INDEX};
 
 /// The measures a tile can show, each with the line that explains it.
@@ -19,7 +19,7 @@ pub(super) const MEASURES: [(&str, &str); 7] = [
     ("Progress", "Generations done, of those asked for, over all the seeds of a cell, and how many seeds are finished"),
     // How alike the seeds of a cell ended, read from an em converge reply.
     ("Alike: behaviour", "Seeds of a cell that choose by the good cue in the home test, and how many pairs of seeds share a verdict, from em converge. A dot is one seed, at its share of approaches to good food, and a seed right of the line chooses. The stricter verdict leads, a share above 0.6, with the count by the old line of 0.5 under it. v leads with the old one"),
-    ("Alike: parts", "Pairs of seeds of a cell that need the same parts of the brain for what they do, from em converge. The small number is how many such solutions the seeds divide into"),
+    ("Alike: parts", "Pairs of seeds of a cell that need the same parts of the brain for what they do, from em converge. The small number is how many such solutions there are. Click a cell for its seeds and what each needs"),
     ("Alike: wiring", "Convergence index of born wiring over the pairs of seeds of a cell, from em converge. 1 is the same wiring and 0 is no closer than two random starts"),
 ];
 
@@ -170,6 +170,7 @@ impl Shell {
     pub fn open_sweep(&mut self, name: String) {
         if self.sweep_name.as_ref() != Some(&name) {
             self.picks.clear();
+            self.parts = None;
         }
         self.sweep_name = Some(name);
         self.show_trash = false;
@@ -183,13 +184,14 @@ impl Shell {
             // the verdict they were chosen under, so a change lets them go.
             Key::Char('m') => self.act(Click::Measure((self.measure + 1) % MEASURES.len() as u8)),
             Key::Char(ch @ '1'..='7') => self.act(Click::Measure(ch as u8 - b'1')),
-            Key::Char('c') => self.act(Click::Compare),
+            Key::Char('c') if self.parts.is_none() => self.act(Click::Compare),
             Key::Char('t') => self.act(Click::Curves),
             // Which verdict on choosing by cue leads: the stricter, or the old.
             Key::Char('v') => {
                 self.old_verdict = !self.old_verdict;
                 self.picks.clear();
             }
+            Key::Esc if self.parts.is_some() => self.act(Click::Parts(None)),
             Key::Esc if self.compare => self.act(Click::Compare),
             Key::Delete => match self.sweep_name.clone() {
                 Some(name) => self.act(Click::TrashSweep(name)),
@@ -397,7 +399,9 @@ impl Shell {
                 s += &format!(" ({})", a.commonest);
             }
             s += &format!(". Born wiring: index {}, distance {}", num(a.wiring, 3), num(a.wiring_distance, 2));
-            if opens {
+            if self.measure == 5 && !a.tested.is_empty() {
+                s += ". Click for its seeds and the parts each of them needs";
+            } else if opens {
                 s += ". Click to open the run";
             }
             return s;
@@ -653,6 +657,19 @@ impl Shell {
             }
             x += wide;
         }
+        // One cell of the measure of parts, seed by seed, in place of the grid.
+        if let Some(cell) = self.parts.clone().and_then(|dir| sw.cells.iter().find(|cell| cell.dir == dir)) {
+            if let Some(a) = cell.alike.as_ref().filter(|a| m == 5 && !a.tested.is_empty()) {
+                let back = c.measure("Back to the grid", Font::UiBold) + 30.0;
+                if x + 12.0 + back > PAD + full {
+                    (x, ty) = (PAD - 12.0, ty + CONTROL + 4.0);
+                }
+                self.button(c, x + 12.0, ty, Some(back), "Back to the grid", Click::Parts(None), Kind::Secondary, true);
+                let what = axes.iter().zip(&cell.at).map(|(axis, &v)| format!("{} {}", axis.0, axis.1[v])).collect::<Vec<_>>().join(" · ");
+                let on_disk = self.runs.iter().any(|r| r.dir == cell.dir && r.error.is_none());
+                return self.draw_parts(c, Rect { x: PAD, y: ty + CONTROL + 12.0, w: full, h: h - ty - CONTROL - 24.0 }, if what.is_empty() { &sw.name } else { &what }, a, on_disk.then_some(cell.dir.as_path()));
+            }
+        }
         let bw = c.measure("Compare", Font::UiBold) + 30.0;
         if x + 12.0 + bw > PAD + full {
             (x, ty) = (PAD - 12.0, ty + CONTROL + 4.0);
@@ -906,7 +923,7 @@ impl Shell {
                                 tip = format!("Generation {g}, median {}, middle half {} to {}. {tip}", v(&q.middle), v(&q.half[0]), v(&q.half[1]));
                             }
                             let (count, seeds) = self.compared(m, &[cell]);
-                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) || drawn { -1.0 } else { heat(each[i].value) }), strip, drawn: time, bar, partial, click: on_disk.then(|| Click::OpenRun(cell.dir.clone())), tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) || drawn { -1.0 } else { heat(each[i].value) }), strip, drawn: time, bar, partial, click: if m == 5 && cell.alike.as_ref().is_some_and(|a| !a.tested.is_empty()) { Some(Click::Parts(Some(cell.dir.clone()))) } else { on_disk.then(|| Click::OpenRun(cell.dir.clone())) }, tip, key, pick: Some(Pick { key, what, count, seeds }) });
                         }
                         None => {
                             let none = Reading { big: "--".into(), small: "no such cell".into(), more: String::new(), value: None };
@@ -951,6 +968,157 @@ impl Shell {
     }
 }
 
+/// The seeds of a cell gathered by what they do and need, choosers before
+/// eaters and the larger group first, each with its seeds in order.
+fn by_way(tested: &[Tested], line: f64) -> Vec<(Way, Vec<&Tested>)> {
+    let mut groups: Vec<(Way, Vec<&Tested>)> = Vec::new();
+    for t in tested {
+        let way = t.way(line);
+        match groups.iter_mut().find(|g| g.0 == way) {
+            Some(g) => g.1.push(t),
+            None => groups.push((way, vec![t])),
+        }
+    }
+    let rank = |w: &Way| match w {
+        Way::Chooses(_) => 0,
+        Way::Eats(_) => 1,
+        Way::Neither => 2,
+    };
+    groups.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then(b.1.len().cmp(&a.1.len())).then(a.1[0].seed.cmp(&b.1[0].seed)));
+    groups
+}
+
+/// Height of a row of the table of parts.
+const PART_ROW: f32 = 24.0;
+
+impl Shell {
+    /// Which parts of the brain each seed of a cell needs: a row for each
+    /// seed and a column for each part silenced, with seeds that need the
+    /// same parts together. The numbers are those of `em converge`.
+    fn draw_parts(&mut self, c: &mut Canvas, r: Rect, what: &str, a: &Alike, dir: Option<&Path>) {
+        let t = c.t;
+        let line = self.lead_line();
+        let groups = by_way(&a.tested, line);
+        let parts: Vec<&str> = a.tested[0].without.iter().map(|p| p.0.as_str()).collect();
+        let text = if parts.is_empty() { format!("{what}. Each seed's final population in the home test, measured once. This brain has no part to silence.") } else { format!("{what}. Each seed's final population in the home test, with its brain whole and with one part silenced. Each was measured once. A filled box is a part the seed needs. Without it a seed that chooses is no longer above {line}, and a seed that only eats gets less than half its net bites.") };
+        let mut y = r.y;
+        for said in wrap(c, &text, Font::UiSmall, r.w - 8.0) {
+            c.label(r.x, y, &said, Font::UiSmall, t.text2);
+            y += 18.0;
+        }
+        y += 14.0;
+        // Two blocks of columns, one for each of the two numbers.
+        let (first, gap) = (72.0, 28.0);
+        let n = parts.len() + 1;
+        let col = ((r.w - first - gap) / (2 * n) as f32).clamp(44.0, (310.0 / n as f32).max(92.0)).floor();
+        let left = [r.x + first, r.x + first + n as f32 * col + gap];
+        let count = |chooses: bool| groups.iter().filter(|g| matches!(g.0, Way::Chooses(_)) == chooses && g.0 != Way::Neither).map(|g| g.1.len()).sum::<usize>();
+        let needed = |chooses: bool, k: usize| {
+            let has = |w: &Way| matches!((w, chooses), (Way::Chooses(p), true) | (Way::Eats(p), false) if p.contains(&k));
+            groups.iter().filter(|g| has(&g.0)).map(|g| g.1.len()).sum::<usize>()
+        };
+        for (block, (title, who)) in [("Share of approaches to good food, worse life", "choose"), ("Net bites a creature", "only eat")].into_iter().enumerate() {
+            let (x, wide) = (left[block], n as f32 * col);
+            c.label(x, y, &c.fit(title, Font::UiBold, wide), Font::UiBold, t.text);
+            c.rect(x, y + 20.0, wide, 1.0, t.border_strong);
+            for (k, name) in std::iter::once("whole").chain(parts.iter().copied()).enumerate() {
+                c.label_right(x + (k + 1) as f32 * col - 8.0, y + 26.0, &c.fit(name, Font::UiSmall, col - 6.0), Font::UiSmall, t.text2);
+            }
+            // How many of those that choose, or that only eat, need each part.
+            let of = count(block == 0);
+            let long = format!("{of} {who}");
+            let said = if c.measure(&long, Font::UiSmall) <= col - 4.0 { long } else { format!("of {of}") };
+            c.label_right(x + col - 8.0, y + 44.0, &said, Font::UiSmall, t.text3);
+            for k in 0..parts.len() {
+                let said = if of == 0 { "–".to_string() } else { needed(block == 0, k).to_string() };
+                c.text_right(x + (k + 2) as f32 * col - 8.0, y + 44.0, &said, t.text);
+            }
+        }
+        c.label(r.x, y + 26.0, "seed", Font::UiSmall, t.text2);
+        if !parts.is_empty() {
+            c.label(r.x, y + 44.0, "needed by", Font::UiSmall, t.text3);
+        }
+        y += 68.0;
+
+        // The rows, under a heading for each group.
+        let head = 30.0;
+        // No minus sign on a nought.
+        let num = |v: f64, digits: usize| num(if v.abs() < 0.5 * 0.1f64.powi(digits as i32) { 0.0 } else { v }, digits);
+        let content = groups.iter().map(|g| head + g.1.len() as f32 * PART_ROW + 8.0).sum::<f32>();
+        let (lt, view) = (y, (r.y + r.h - y).max(40.0));
+        self.view_h = view;
+        self.scroll = self.scroll.clamp(0.0, (content - view).max(0.0));
+        let at = c.ease(id("partscroll", 0), self.scroll, 0.14).round();
+        self.scrollbar(c, r.x + r.w + PAD - 12.0, lt, view, self.scroll as usize, view as usize, content as usize);
+        c.clip(0.0, lt, r.x + r.w + PAD, view);
+        self.view = (lt, lt + view);
+        let from = self.hits.len();
+        self.tiles.clear();
+        self.grid_top = lt - at;
+        let mut y = lt - at;
+        let end = left[1] + n as f32 * col;
+        for (way, seeds) in &groups {
+            let names = |p: &[usize]| if p.is_empty() { "needs no single part".to_string() } else { format!("needs {}", p.iter().map(|&k| parts[k]).collect::<Vec<_>>().join(", ")) };
+            let (kind, needs) = match way {
+                Way::Chooses(p) => ("Chooses".to_string(), names(p)),
+                Way::Eats(p) => ("Only eats".to_string(), names(p)),
+                Way::Neither => ("Neither chooses nor eats well".to_string(), String::new()),
+            };
+            c.rect(r.x, y, end - r.x, 1.0, t.border);
+            let e = c.label(r.x, y + 8.0, &kind, Font::UiBold, t.text);
+            let e = c.label(e + 8.0, y + 8.0, &c.fit(&needs, Font::Ui, end - e - 90.0), Font::Ui, t.text2);
+            c.label(e + if needs.is_empty() { 2.0 } else { 10.0 }, y + 9.0, &seeds_text(seeds.len()), Font::UiSmall, t.text3);
+            y += head;
+            for s in seeds {
+                let row = Rect { x: r.x, y, w: end - r.x, h: PART_ROW };
+                y += PART_ROW;
+                let click = dir.map(|d| Click::OpenSeed(d.to_path_buf(), s.seed));
+                let focus = self.keyed && self.tile_at == self.tiles.len();
+                self.tiles.push(Target { at: Rect { y: row.y - self.grid_top, ..row }, click: click.clone(), pick: None, total: false });
+                if row.y + row.h < lt || row.y > lt + view {
+                    continue;
+                }
+                if self.hot(row) && click.is_some() {
+                    c.rect(row.x, row.y, row.w, row.h, t.hover);
+                }
+                if focus {
+                    c.outline(row.x, row.y, row.w, row.h, RADIUS, 1.5, t.text);
+                }
+                let ty = row.y + (row.h - c.ch) * 0.5;
+                c.text(r.x + 6.0, ty, &format!("{:03}", s.seed), t.text2);
+                for (block, x) in left.into_iter().enumerate() {
+                    let (whole, digits) = if block == 0 { (s.share, 2) } else { (s.net, 1) };
+                    // The numbers a seed is judged by are in ink.
+                    let (judged, need): (bool, &[usize]) = match (way, block) {
+                        (Way::Chooses(p), 0) | (Way::Eats(p), 1) => (true, p),
+                        _ => (false, &[]),
+                    };
+                    let ink = if judged { t.text } else { t.text3 };
+                    c.text_right(x + col - 8.0, ty, &num(whole, digits), ink);
+                    for (k, p) in s.without.iter().enumerate() {
+                        let right = x + (k + 2) as f32 * col - 8.0;
+                        let said = num(if block == 0 { p.1 } else { p.2 }, digits);
+                        if need.contains(&k) {
+                            let wide = c.measure(&said, Font::Mono);
+                            c.rect(right - wide - 5.0, row.y + 3.0, wide + 10.0, row.h - 6.0, t.text);
+                            c.text_right(right, ty, &said, t.bg);
+                        } else {
+                            c.text_right(right, ty, &said, ink);
+                        }
+                    }
+                }
+                if let Some(click) = click {
+                    self.hits.push((row, click));
+                }
+            }
+            y += 8.0;
+        }
+        self.clamp_hits(from, lt, lt + view);
+        self.view = (f32::MIN, f32::MAX);
+        c.unclip();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -976,6 +1144,48 @@ mod tests {
         }
         assert!(crate::data::load_converge(Path::new("no such file")).is_none());
         assert_eq!((crate::data::openness_window(1000), crate::data::openness_window(60), crate::data::openness_window(4)), (10, 6, 1));
+    }
+
+    /// The table of parts says what the reply says of every population, by
+    /// both verdicts, and gathers the seeds into as many solutions. In this
+    /// reply some seeds choose and need parts. In that of the demo none does.
+    #[test]
+    fn the_parts_a_seed_needs_are_those_of_the_reply() {
+        let at = |name: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name);
+        let mut boxed = 0;
+        for name in ["parts-converge.json", "demo-converge.json"] {
+            let reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(at(name)).unwrap()).unwrap();
+            let cells = crate::data::load_converge(&at(name)).unwrap();
+            for cell in reply["cells"].as_array().unwrap() {
+                let a = &cells[Path::new(cell["run_dir"].as_str().unwrap()).file_name().unwrap().to_str().unwrap()];
+                let listed: Vec<&serde_json::Value> = reply["populations"].as_array().unwrap().iter().filter(|p| p["cell"] == cell["cell"]).collect();
+                assert_eq!(a.tested.len(), listed.len());
+                for (t, p) in a.tested.iter().zip(&listed) {
+                    let names = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().trim_end_matches(" silenced").trim_end_matches(" off").to_string()).collect::<Vec<_>>();
+                    let mine = |k: &[usize]| k.iter().map(|&k| t.without[k].0.clone()).collect::<Vec<_>>();
+                    for (line, end) in [(HOME_CUE_SHARE, ""), (HOME_CUE_SHARE_STRICT, "_strict")] {
+                        let (chooses, eats) = (p["behaviour"][format!("chooser{end}")] == true, p["behaviour"]["eats"] == true);
+                        match t.way(line) {
+                            Way::Chooses(k) => {
+                                assert!(chooses);
+                                assert_eq!(mine(&k), names(&p[format!("choosing_parts{end}")]));
+                                boxed += k.len();
+                            }
+                            Way::Eats(k) => {
+                                assert!(!chooses && eats);
+                                assert_eq!(mine(&k), names(&p["eating_parts"]));
+                            }
+                            Way::Neither => assert!(!chooses && !eats),
+                        }
+                    }
+                }
+                let groups = by_way(&a.tested, HOME_CUE_SHARE_STRICT);
+                let share = |g: &(Way, Vec<&Tested>)| g.1.len() as f64 / a.tested.len() as f64;
+                let effective = groups.iter().map(|g| -share(g) * share(g).ln()).sum::<f64>().exp();
+                assert!((effective - a.solutions).abs() < 1e-5, "{effective} solutions and not {}", a.solutions);
+            }
+        }
+        assert!(boxed > 0, "no population of these replies chooses and needs a part");
     }
 
     #[test]

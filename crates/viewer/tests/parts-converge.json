@@ -1,0 +1,2594 @@
+{
+  "between_cells": [
+    {
+      "behaviour_distance": 0.445479,
+      "cell_pairs": 1,
+      "cells": "any two cells",
+      "pairs": 64,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": -0.016433,
+          "distance": 1.175306,
+          "distance_generation0": 1.156304
+        },
+        "obs>act": {
+          "convergence_index": 0.05123,
+          "distance": 1.336549,
+          "distance_generation0": 1.408718
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": 0.039163,
+          "distance": 1.248287,
+          "distance_generation0": 1.299167
+        },
+        "obs>state>act": {
+          "convergence_index": 0.008343,
+          "distance": 1.376187,
+          "distance_generation0": 1.387765
+        },
+        "obs>state>state>act": {
+          "convergence_index": -0.011928,
+          "distance": 1.411123,
+          "distance_generation0": 1.39449
+        },
+        "total": {
+          "convergence_index": 0.022587,
+          "distance": 1.244751,
+          "distance_generation0": 1.273516
+        }
+      }
+    },
+    {
+      "behaviour_distance": 0.445479,
+      "cell_pairs": 1,
+      "cells": "only fixity differs",
+      "pairs": 64,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": -0.016433,
+          "distance": 1.175306,
+          "distance_generation0": 1.156304
+        },
+        "obs>act": {
+          "convergence_index": 0.05123,
+          "distance": 1.336549,
+          "distance_generation0": 1.408718
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": 0.039163,
+          "distance": 1.248287,
+          "distance_generation0": 1.299167
+        },
+        "obs>state>act": {
+          "convergence_index": 0.008343,
+          "distance": 1.376187,
+          "distance_generation0": 1.387765
+        },
+        "obs>state>state>act": {
+          "convergence_index": -0.011928,
+          "distance": 1.411123,
+          "distance_generation0": 1.39449
+        },
+        "total": {
+          "convergence_index": 0.022587,
+          "distance": 1.244751,
+          "distance_generation0": 1.273516
+        }
+      }
+    }
+  ],
+  "cells": [
+    {
+      "all_pairs": {
+        "behaviour_distance": 0.0,
+        "pairs": 28,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": -0.012789,
+            "distance": 1.199956,
+            "distance_generation0": 1.184803
+          },
+          "obs>act": {
+            "convergence_index": 0.082804,
+            "distance": 1.279192,
+            "distance_generation0": 1.394677
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": -0.027483,
+            "distance": 1.337052,
+            "distance_generation0": 1.301288
+          },
+          "obs>state>act": {
+            "convergence_index": 0.042553,
+            "distance": 1.333864,
+            "distance_generation0": 1.393147
+          },
+          "obs>state>state>act": {
+            "convergence_index": 0.02711,
+            "distance": 1.379373,
+            "distance_generation0": 1.417809
+          },
+          "total": {
+            "convergence_index": 0.022558,
+            "distance": 1.275733,
+            "distance_generation0": 1.305175
+          }
+        }
+      },
+      "behaviour_against_wiring": null,
+      "cell": 0,
+      "chooser_pairs": {
+        "behaviour_distance": null,
+        "pairs": 0,
+        "wiring": {}
+      },
+      "choosers": 0,
+      "choosers_old": 0,
+      "choosers_strict": 0,
+      "choosing_signatures": {
+        "commonest": null,
+        "commonest_share": null,
+        "counts": [],
+        "distinct": 0,
+        "effective_number": null,
+        "pair_agreement": null,
+        "populations": 0,
+        "with_part": {}
+      },
+      "eat": 8,
+      "eating_signatures": {
+        "commonest": "none",
+        "commonest_share": 0.625,
+        "counts": [
+          {
+            "label": "none",
+            "populations": 5
+          },
+          {
+            "label": "assoc",
+            "populations": 1
+          },
+          {
+            "label": "assoc + valence",
+            "populations": 1
+          },
+          {
+            "label": "state",
+            "populations": 1
+          }
+        ],
+        "distinct": 4,
+        "effective_number": 2.925727,
+        "pair_agreement": 0.357143,
+        "populations": 8,
+        "with_part": {
+          "assoc": {
+            "populations": 2,
+            "share": 0.25
+          },
+          "state": {
+            "populations": 1,
+            "share": 0.125
+          },
+          "valence": {
+            "populations": 1,
+            "share": 0.125
+          }
+        }
+      },
+      "mixed_pairs": {
+        "behaviour_distance": null,
+        "pairs": 0,
+        "wiring": {}
+      },
+      "other_pairs": {
+        "behaviour_distance": 0.0,
+        "pairs": 28,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": -0.012789,
+            "distance": 1.199956,
+            "distance_generation0": 1.184803
+          },
+          "obs>act": {
+            "convergence_index": 0.082804,
+            "distance": 1.279192,
+            "distance_generation0": 1.394677
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": -0.027483,
+            "distance": 1.337052,
+            "distance_generation0": 1.301288
+          },
+          "obs>state>act": {
+            "convergence_index": 0.042553,
+            "distance": 1.333864,
+            "distance_generation0": 1.393147
+          },
+          "obs>state>state>act": {
+            "convergence_index": 0.02711,
+            "distance": 1.379373,
+            "distance_generation0": 1.417809
+          },
+          "total": {
+            "convergence_index": 0.022558,
+            "distance": 1.275733,
+            "distance_generation0": 1.305175
+          }
+        }
+      },
+      "populations": 8,
+      "probe_learners": 0,
+      "probe_signatures": {
+        "commonest": null,
+        "commonest_share": null,
+        "counts": [],
+        "distinct": 0,
+        "effective_number": null,
+        "pair_agreement": null,
+        "populations": 0,
+        "with_part": {}
+      },
+      "run_dir": "runs/parts-fixity_1.0-db5f25031faf",
+      "settings": {
+        "world.fixity": "1.0"
+      },
+      "solutions": {
+        "commonest": "eats by none",
+        "commonest_share": 0.625,
+        "counts": [
+          {
+            "label": "eats by none",
+            "populations": 5
+          },
+          {
+            "label": "eats by assoc",
+            "populations": 1
+          },
+          {
+            "label": "eats by assoc + valence",
+            "populations": 1
+          },
+          {
+            "label": "eats by state",
+            "populations": 1
+          }
+        ],
+        "distinct": 4,
+        "effective_number": 2.925727,
+        "pair_agreement": 0.357143,
+        "populations": 8
+      },
+      "verdict": {
+        "commonest": "other",
+        "commonest_share": 1.0,
+        "counts": [
+          {
+            "label": "other",
+            "populations": 8
+          }
+        ],
+        "distinct": 1,
+        "effective_number": 1.0,
+        "pair_agreement": 1.0,
+        "populations": 8
+      }
+    },
+    {
+      "all_pairs": {
+        "behaviour_distance": 0.222189,
+        "pairs": 28,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": 0.037769,
+            "distance": 1.145369,
+            "distance_generation0": 1.190326
+          },
+          "obs>act": {
+            "convergence_index": 0.073281,
+            "distance": 1.290951,
+            "distance_generation0": 1.393034
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": 0.058883,
+            "distance": 1.200117,
+            "distance_generation0": 1.275205
+          },
+          "obs>state>act": {
+            "convergence_index": 0.013994,
+            "distance": 1.362385,
+            "distance_generation0": 1.381722
+          },
+          "obs>state>state>act": {
+            "convergence_index": -0.00866,
+            "distance": 1.422109,
+            "distance_generation0": 1.409899
+          },
+          "total": {
+            "convergence_index": 0.079801,
+            "distance": 1.191871,
+            "distance_generation0": 1.295232
+          }
+        }
+      },
+      "behaviour_against_wiring": {
+        "p_two_sided": 0.597481,
+        "pairs": 28,
+        "shuffles": 5000,
+        "spearman_rho": 0.111658
+      },
+      "cell": 1,
+      "chooser_pairs": {
+        "behaviour_distance": 0.074219,
+        "pairs": 1,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": 0.075071,
+            "distance": 1.192709,
+            "distance_generation0": 1.289513
+          },
+          "obs>act": {
+            "convergence_index": 0.0872,
+            "distance": 1.173007,
+            "distance_generation0": 1.285065
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": 0.20876,
+            "distance": 1.059188,
+            "distance_generation0": 1.338643
+          },
+          "obs>state>act": {
+            "convergence_index": -0.068969,
+            "distance": 1.383422,
+            "distance_generation0": 1.294165
+          },
+          "obs>state>state>act": {
+            "convergence_index": -0.009461,
+            "distance": 1.495257,
+            "distance_generation0": 1.481242
+          },
+          "total": {
+            "convergence_index": 0.131229,
+            "distance": 1.184351,
+            "distance_generation0": 1.363249
+          }
+        }
+      },
+      "choosers": 2,
+      "choosers_old": 4,
+      "choosers_strict": 2,
+      "choosing_signatures": {
+        "commonest": "plasticity + state + assoc + valence + reward",
+        "commonest_share": 0.5,
+        "counts": [
+          {
+            "label": "plasticity + state + assoc + valence + reward",
+            "populations": 1
+          },
+          {
+            "label": "state + assoc + valence",
+            "populations": 1
+          }
+        ],
+        "distinct": 2,
+        "effective_number": 2.0,
+        "pair_agreement": 0.0,
+        "populations": 2,
+        "with_part": {
+          "assoc": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "plasticity": {
+            "populations": 1,
+            "share": 0.5
+          },
+          "reward": {
+            "populations": 1,
+            "share": 0.5
+          },
+          "state": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "valence": {
+            "populations": 2,
+            "share": 1.0
+          }
+        }
+      },
+      "eat": 8,
+      "eating_signatures": {
+        "commonest": "none",
+        "commonest_share": 0.375,
+        "counts": [
+          {
+            "label": "none",
+            "populations": 3
+          },
+          {
+            "label": "state + assoc + valence",
+            "populations": 2
+          },
+          {
+            "label": "assoc + valence",
+            "populations": 1
+          },
+          {
+            "label": "plasticity",
+            "populations": 1
+          },
+          {
+            "label": "plasticity + state",
+            "populations": 1
+          }
+        ],
+        "distinct": 5,
+        "effective_number": 4.45566,
+        "pair_agreement": 0.142857,
+        "populations": 8,
+        "with_part": {
+          "assoc": {
+            "populations": 3,
+            "share": 0.375
+          },
+          "plasticity": {
+            "populations": 2,
+            "share": 0.25
+          },
+          "state": {
+            "populations": 3,
+            "share": 0.375
+          },
+          "valence": {
+            "populations": 3,
+            "share": 0.375
+          }
+        }
+      },
+      "mixed_pairs": {
+        "behaviour_distance": 0.285176,
+        "pairs": 12,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": -0.038523,
+            "distance": 1.214639,
+            "distance_generation0": 1.169584
+          },
+          "obs>act": {
+            "convergence_index": 0.089556,
+            "distance": 1.290831,
+            "distance_generation0": 1.417804
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": 0.086764,
+            "distance": 1.178355,
+            "distance_generation0": 1.290308
+          },
+          "obs>state>act": {
+            "convergence_index": 0.019681,
+            "distance": 1.366749,
+            "distance_generation0": 1.394188
+          },
+          "obs>state>state>act": {
+            "convergence_index": -0.005802,
+            "distance": 1.43119,
+            "distance_generation0": 1.422935
+          },
+          "total": {
+            "convergence_index": 0.082143,
+            "distance": 1.18789,
+            "distance_generation0": 1.294199
+          }
+        }
+      },
+      "other_pairs": {
+        "behaviour_distance": 0.181664,
+        "pairs": 15,
+        "wiring": {
+          "gram inside>reward": {
+            "convergence_index": 0.094569,
+            "distance": 1.086796,
+            "distance_generation0": 1.200308
+          },
+          "obs>act": {
+            "convergence_index": 0.059044,
+            "distance": 1.29891,
+            "distance_generation0": 1.380416
+          },
+          "obs>assoc>valence>act": {
+            "convergence_index": 0.025397,
+            "distance": 1.226922,
+            "distance_generation0": 1.258894
+          },
+          "obs>state>act": {
+            "convergence_index": 0.014586,
+            "distance": 1.357492,
+            "distance_generation0": 1.377586
+          },
+          "obs>state>state>act": {
+            "convergence_index": -0.010936,
+            "distance": 1.409967,
+            "distance_generation0": 1.394715
+          },
+          "total": {
+            "convergence_index": 0.074305,
+            "distance": 1.195556,
+            "distance_generation0": 1.291524
+          }
+        }
+      },
+      "populations": 8,
+      "probe_learners": 2,
+      "probe_signatures": {
+        "commonest": "plasticity + state + assoc + valence + reward",
+        "commonest_share": 1.0,
+        "counts": [
+          {
+            "label": "plasticity + state + assoc + valence + reward",
+            "populations": 2
+          }
+        ],
+        "distinct": 1,
+        "effective_number": 1.0,
+        "pair_agreement": 1.0,
+        "populations": 2,
+        "with_part": {
+          "assoc": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "plasticity": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "reward": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "state": {
+            "populations": 2,
+            "share": 1.0
+          },
+          "valence": {
+            "populations": 2,
+            "share": 1.0
+          }
+        }
+      },
+      "run_dir": "runs/parts-fixity_0.5-1f10b99de24a",
+      "settings": {
+        "world.fixity": "0.5"
+      },
+      "solutions": {
+        "commonest": "eats by none",
+        "commonest_share": 0.25,
+        "counts": [
+          {
+            "label": "eats by none",
+            "populations": 2
+          },
+          {
+            "label": "chooses by plasticity + state + assoc + valence + reward",
+            "populations": 1
+          },
+          {
+            "label": "chooses by state + assoc + valence",
+            "populations": 1
+          },
+          {
+            "label": "eats by assoc + valence",
+            "populations": 1
+          },
+          {
+            "label": "eats by plasticity",
+            "populations": 1
+          },
+          {
+            "label": "eats by plasticity + state",
+            "populations": 1
+          },
+          {
+            "label": "eats by state + assoc + valence",
+            "populations": 1
+          }
+        ],
+        "distinct": 7,
+        "effective_number": 6.727171,
+        "pair_agreement": 0.035714,
+        "populations": 8
+      },
+      "verdict": {
+        "commonest": "other",
+        "commonest_share": 0.75,
+        "counts": [
+          {
+            "label": "other",
+            "populations": 6
+          },
+          {
+            "label": "chooser",
+            "populations": 2
+          }
+        ],
+        "distinct": 2,
+        "effective_number": 1.754765,
+        "pair_agreement": 0.571429,
+        "populations": 8
+      }
+    }
+  ],
+  "definitions": {
+    "behaviour_against_wiring": "The Spearman correlation over the pairs of a cell between the behaviour distance and the wiring distance of the total map, with a two-sided p value from shuffles of the seed labels.",
+    "between_cells": "The same distances over pairs of populations from two different cells, grouped by which settings the two cells share.",
+    "chooser": "A population that chooses by cue in the home test, which means that in each of its lives, one with each cue good, more than 0.6 of its approaches in the second half of life go to good food. This reply compares populations by the stricter rule, a share above 0.6, which at most 1 reflex population in 40 passes. Each cell also gives choosers_strict, by a share above 0.6, and choosers_old, by a share above 0.5. In the list of populations the fields chooser, choosing_signature, choosing_parts and solution keep the old rule, as in every saved reply, and the same fields ending in _strict hold the stricter one.",
+    "choosing_signature": "For a chooser, the lesions under which it no longer passes the chooser rule.",
+    "convergence_index": "1 minus the mean wiring distance of a set of pairs over their mean distance at generation 0, so it is 1 for identical wiring, 0 for wiring no closer than random starts and below 0 for wiring further apart.",
+    "distance_generation0": "The same distance between one creature of generation 0 of each of the two seeds, rebuilt from the config and the seed, which stands for brains no selection has touched.",
+    "eating_signature": "For a population whose mean net bites over its lives is above 3, the lesions that leave less than 0.5 of that mean.",
+    "gram": "For a matrix that reads the senses and lies on no path to the actions, its transpose times itself averaged over the creatures, which also does not depend on the order or sign of the units it ends in.",
+    "lesions": "The same lives with one part switched off, which is plasticity where the brain has it and then each group of units inside the brain in turn.",
+    "pair_sets": "all_pairs are the pairs of populations of the same cell, chooser_pairs those of two choosers, other_pairs those of two populations that are not choosers and mixed_pairs those of one of each.",
+    "path": "A chain of weight matrices from the senses to the actions that passes through each group of units at most once, with a group's weights onto itself allowed once.",
+    "population": "The creatures of one seed at one checkpoint, the latest unless --checkpoint names another.",
+    "probe_signature": "For a population whose learning-v2 index is above 0.1, the lesions under which the index is at or below it.",
+    "same_seed": "With --against, each population beside the population of the same cell and seed in the other reply, which is the same line of descent at another generation when the other reply was measured at another checkpoint. There is one pair for each seed. Its generation-0 distance is the mean over pairs of different seeds of the cell, so its convergence index says how much closer a line stays to itself than random starts are to each other.",
+    "solution": "The verdict with its signature, the choosing signature for a chooser and the eating signature for a population that eats, and the effective number of solutions is exp of the entropy of their shares among the populations of a cell.",
+    "total": "The sum of the wiring maps of all paths.",
+    "wiring_distance": "The Frobenius norm of the difference of two maps divided by the root mean square of their norms, which is 0 for the same map, about 1.41 for unrelated maps and 2 for opposite ones, taken with the second population laid on the first by the reordering of the cues and the swap of left and right that brings their total maps closest.",
+    "wiring_map": "The product of the born weights along a path, with one row for each action and one column for each sense, averaged over the creatures of a population, which does not change when hidden units are reordered or their signs flipped and which ignores thresholds and squashing.",
+    "worst_approach_share": "The smaller of those shares over the lives, which is the number the chooser rule looks at, and the behaviour distance of two populations is the absolute difference of theirs."
+  },
+  "generation": "latest",
+  "lead": "strict",
+  "only": {},
+  "pooled": {
+    "all_pairs": {
+      "behaviour_distance": 0.111095,
+      "pairs": 56,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": 0.012549,
+          "distance": 1.172662,
+          "distance_generation0": 1.187565
+        },
+        "obs>act": {
+          "convergence_index": 0.078045,
+          "distance": 1.285072,
+          "distance_generation0": 1.393856
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": 0.015263,
+          "distance": 1.268585,
+          "distance_generation0": 1.288247
+        },
+        "obs>state>act": {
+          "convergence_index": 0.028332,
+          "distance": 1.348125,
+          "distance_generation0": 1.387434
+        },
+        "obs>state>state>act": {
+          "convergence_index": 0.009275,
+          "distance": 1.400741,
+          "distance_generation0": 1.413854
+        },
+        "total": {
+          "convergence_index": 0.05107,
+          "distance": 1.233802,
+          "distance_generation0": 1.300203
+        }
+      }
+    },
+    "chooser_pairs": {
+      "behaviour_distance": 0.074219,
+      "pairs": 1,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": 0.075071,
+          "distance": 1.192709,
+          "distance_generation0": 1.289513
+        },
+        "obs>act": {
+          "convergence_index": 0.0872,
+          "distance": 1.173007,
+          "distance_generation0": 1.285065
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": 0.20876,
+          "distance": 1.059188,
+          "distance_generation0": 1.338643
+        },
+        "obs>state>act": {
+          "convergence_index": -0.068969,
+          "distance": 1.383422,
+          "distance_generation0": 1.294165
+        },
+        "obs>state>state>act": {
+          "convergence_index": -0.009461,
+          "distance": 1.495257,
+          "distance_generation0": 1.481242
+        },
+        "total": {
+          "convergence_index": 0.131229,
+          "distance": 1.184351,
+          "distance_generation0": 1.363249
+        }
+      }
+    },
+    "choosers": 2,
+    "choosers_old": 4,
+    "choosers_strict": 2,
+    "choosing_signatures": {
+      "commonest": "plasticity + state + assoc + valence + reward",
+      "commonest_share": 0.5,
+      "counts": [
+        {
+          "label": "plasticity + state + assoc + valence + reward",
+          "populations": 1
+        },
+        {
+          "label": "state + assoc + valence",
+          "populations": 1
+        }
+      ],
+      "distinct": 2,
+      "effective_number": 2.0,
+      "pair_agreement": 0.0,
+      "populations": 2,
+      "with_part": {
+        "assoc": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "plasticity": {
+          "populations": 1,
+          "share": 0.5
+        },
+        "reward": {
+          "populations": 1,
+          "share": 0.5
+        },
+        "state": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "valence": {
+          "populations": 2,
+          "share": 1.0
+        }
+      }
+    },
+    "eat": 16,
+    "eating_signatures": {
+      "commonest": "none",
+      "commonest_share": 0.5,
+      "counts": [
+        {
+          "label": "none",
+          "populations": 8
+        },
+        {
+          "label": "assoc + valence",
+          "populations": 2
+        },
+        {
+          "label": "state + assoc + valence",
+          "populations": 2
+        },
+        {
+          "label": "assoc",
+          "populations": 1
+        },
+        {
+          "label": "plasticity",
+          "populations": 1
+        },
+        {
+          "label": "plasticity + state",
+          "populations": 1
+        },
+        {
+          "label": "state",
+          "populations": 1
+        }
+      ],
+      "distinct": 7,
+      "effective_number": 4.756828,
+      "pair_agreement": 0.25,
+      "populations": 16,
+      "with_part": {
+        "assoc": {
+          "populations": 5,
+          "share": 0.3125
+        },
+        "plasticity": {
+          "populations": 2,
+          "share": 0.125
+        },
+        "state": {
+          "populations": 4,
+          "share": 0.25
+        },
+        "valence": {
+          "populations": 4,
+          "share": 0.25
+        }
+      }
+    },
+    "mixed_pairs": {
+      "behaviour_distance": 0.285176,
+      "pairs": 12,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": -0.038523,
+          "distance": 1.214639,
+          "distance_generation0": 1.169584
+        },
+        "obs>act": {
+          "convergence_index": 0.089556,
+          "distance": 1.290831,
+          "distance_generation0": 1.417804
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": 0.086764,
+          "distance": 1.178355,
+          "distance_generation0": 1.290308
+        },
+        "obs>state>act": {
+          "convergence_index": 0.019681,
+          "distance": 1.366749,
+          "distance_generation0": 1.394188
+        },
+        "obs>state>state>act": {
+          "convergence_index": -0.005802,
+          "distance": 1.43119,
+          "distance_generation0": 1.422935
+        },
+        "total": {
+          "convergence_index": 0.082143,
+          "distance": 1.18789,
+          "distance_generation0": 1.294199
+        }
+      }
+    },
+    "other_pairs": {
+      "behaviour_distance": 0.063371,
+      "pairs": 43,
+      "wiring": {
+        "gram inside>reward": {
+          "convergence_index": 0.024979,
+          "distance": 1.160482,
+          "distance_generation0": 1.190212
+        },
+        "obs>act": {
+          "convergence_index": 0.074571,
+          "distance": 1.286071,
+          "distance_generation0": 1.389702
+        },
+        "obs>assoc>valence>act": {
+          "convergence_index": -0.009433,
+          "distance": 1.298635,
+          "distance_generation0": 1.2865
+        },
+        "obs>state>act": {
+          "convergence_index": 0.032868,
+          "distance": 1.342107,
+          "distance_generation0": 1.387718
+        },
+        "obs>state>state>act": {
+          "convergence_index": 0.01398,
+          "distance": 1.390045,
+          "distance_generation0": 1.409753
+        },
+        "total": {
+          "convergence_index": 0.040486,
+          "distance": 1.247765,
+          "distance_generation0": 1.300413
+        }
+      }
+    },
+    "populations": 16,
+    "probe_learners": 2,
+    "probe_signatures": {
+      "commonest": "plasticity + state + assoc + valence + reward",
+      "commonest_share": 1.0,
+      "counts": [
+        {
+          "label": "plasticity + state + assoc + valence + reward",
+          "populations": 2
+        }
+      ],
+      "distinct": 1,
+      "effective_number": 1.0,
+      "pair_agreement": 1.0,
+      "populations": 2,
+      "with_part": {
+        "assoc": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "plasticity": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "reward": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "state": {
+          "populations": 2,
+          "share": 1.0
+        },
+        "valence": {
+          "populations": 2,
+          "share": 1.0
+        }
+      }
+    },
+    "solutions": {
+      "commonest": "eats by none",
+      "commonest_share": 0.4375,
+      "counts": [
+        {
+          "label": "eats by none",
+          "populations": 7
+        },
+        {
+          "label": "eats by assoc + valence",
+          "populations": 2
+        },
+        {
+          "label": "chooses by plasticity + state + assoc + valence + reward",
+          "populations": 1
+        },
+        {
+          "label": "chooses by state + assoc + valence",
+          "populations": 1
+        },
+        {
+          "label": "eats by assoc",
+          "populations": 1
+        },
+        {
+          "label": "eats by plasticity",
+          "populations": 1
+        },
+        {
+          "label": "eats by plasticity + state",
+          "populations": 1
+        },
+        {
+          "label": "eats by state",
+          "populations": 1
+        },
+        {
+          "label": "eats by state + assoc + valence",
+          "populations": 1
+        }
+      ],
+      "distinct": 9,
+      "effective_number": 6.262689,
+      "pair_agreement": 0.183333,
+      "populations": 16
+    },
+    "verdict": {
+      "commonest": "other",
+      "commonest_share": 0.875,
+      "counts": [
+        {
+          "label": "other",
+          "populations": 14
+        },
+        {
+          "label": "chooser",
+          "populations": 2
+        }
+      ],
+      "distinct": 2,
+      "effective_number": 1.457569,
+      "pair_agreement": 0.766667,
+      "populations": 16
+    }
+  },
+  "populations": [
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 10.988281,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.808594
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "assoc silenced"
+      ],
+      "eating_signature": "assoc",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 11.074219,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "state silenced",
+          "mean_net_bites": 8.808594,
+          "worst_approach_share": 0.714286
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 1.259766,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 10.373047,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.035156,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.000977,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.001465,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.003906,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.005859,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 0,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by assoc",
+      "solution_strict": "eats by assoc"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 10.833984,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.359375
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 10.84375,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 9.925781,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 10.75,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 10.808594,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 10.751953,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.0,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 1,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 11.238281,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.769531
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "state silenced"
+      ],
+      "eating_signature": "state",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 11.070313,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 2.146484,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 11.246094,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": true,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 9.357422,
+          "worst_approach_share": 0.502314
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.355469,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.0,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.000488,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": -0.002441,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 2,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by state",
+      "solution_strict": "eats by state"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 11.259766,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.203125
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 10.958984,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "state silenced",
+          "mean_net_bites": 8.804688,
+          "worst_approach_share": 0.691124
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 10.78125,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 10.886719,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.201172,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.001465,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 3,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 10.115234,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.652344
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "eating_signature": "assoc + valence",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 10.296875,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 7.804688,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 0.857422,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 4.972656,
+          "worst_approach_share": 0.4
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 10.146484,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.00293,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.002441,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.001465,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 4,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by assoc + valence",
+      "solution_strict": "eats by assoc + valence"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 11.408203,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.546875
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 11.349609,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 10.923828,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 11.392578,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 11.574219,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.333984,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.0,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.0,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 5,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 11.214844,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.597656
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 11.292969,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 9.146484,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 11.007813,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 10.318359,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.314453,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.004395,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.003906,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.000488,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.01123,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.011719,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.004395,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 6,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 11.517578,
+        "worst_approach_share": 0.0,
+        "worst_net_bites": -6.359375
+      },
+      "cell": 0,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 11.587891,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 10.46875,
+          "worst_approach_share": 0.31843
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 11.699219,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 11.412109,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.574219,
+          "worst_approach_share": 0.0
+        }
+      ],
+      "probe": {
+        "intact": 0.003418,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.003906,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.000488,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.004395,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.0,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.004395,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 7,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": true,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 10.005859,
+        "worst_approach_share": 0.52136,
+        "worst_net_bites": 2.039063
+      },
+      "cell": 1,
+      "choosing_parts": [
+        "plasticity off",
+        "assoc silenced"
+      ],
+      "choosing_parts_strict": null,
+      "choosing_signature": "plasticity + assoc",
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 8.380859,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": true,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 8.427734,
+          "worst_approach_share": 0.576569
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 5.919922,
+          "worst_approach_share": 0.486936
+        },
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "valence silenced",
+          "mean_net_bites": 7.123047,
+          "worst_approach_share": 0.602726
+        },
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "reward silenced",
+          "mean_net_bites": 8.095703,
+          "worst_approach_share": 0.622785
+        }
+      ],
+      "probe": {
+        "intact": -0.000488,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.003418,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.01123,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.008789,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": -0.021484,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": -0.001465,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 0,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "chooses by plasticity + assoc",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": true,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 14.166016,
+        "worst_approach_share": 0.522411,
+        "worst_net_bites": 13.300781
+      },
+      "cell": 1,
+      "choosing_parts": [
+        "state silenced",
+        "assoc silenced",
+        "valence silenced",
+        "reward silenced"
+      ],
+      "choosing_parts_strict": null,
+      "choosing_signature": "state + assoc + valence + reward",
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "plasticity off",
+        "state silenced"
+      ],
+      "eating_signature": "plasticity + state",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": true,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 6.839844,
+          "worst_approach_share": 0.501453
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 3.324219,
+          "worst_approach_share": 0.403943
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 8.53125,
+          "worst_approach_share": 0.477869
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 8.070313,
+          "worst_approach_share": 0.409405
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 11.587891,
+          "worst_approach_share": 0.434996
+        }
+      ],
+      "probe": {
+        "intact": 0.408203,
+        "learner": true,
+        "lesions": [
+          {
+            "index": 0.009277,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.077148,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.007813,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.007813,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.039063,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": [
+          "plasticity off",
+          "state silenced",
+          "assoc silenced",
+          "valence silenced",
+          "reward silenced"
+        ],
+        "signature": "plasticity + state + assoc + valence + reward"
+      },
+      "seed": 1,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "chooses by state + assoc + valence + reward",
+      "solution_strict": "eats by plasticity + state"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 17.25,
+        "worst_approach_share": 0.157051,
+        "worst_net_bites": 10.871094
+      },
+      "cell": 1,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "state silenced",
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "eating_signature": "state + assoc + valence",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 10.212891,
+          "worst_approach_share": 0.147958
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 4.300781,
+          "worst_approach_share": 0.317735
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 6.261719,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 5.773438,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 13.253906,
+          "worst_approach_share": 0.176361
+        }
+      ],
+      "probe": {
+        "intact": -0.03418,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.009766,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": -0.212891,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.036133,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": -0.020996,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.00293,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 2,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by state + assoc + valence",
+      "solution_strict": "eats by state + assoc + valence"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": true,
+        "chooser_strict": true,
+        "eats": true,
+        "mean_net_bites": 14.378906,
+        "worst_approach_share": 0.622252,
+        "worst_net_bites": 11.921875
+      },
+      "cell": 1,
+      "choosing_parts": [
+        "plasticity off",
+        "assoc silenced",
+        "valence silenced",
+        "reward silenced"
+      ],
+      "choosing_parts_strict": [
+        "plasticity off",
+        "state silenced",
+        "assoc silenced",
+        "valence silenced",
+        "reward silenced"
+      ],
+      "choosing_signature": "plasticity + assoc + valence + reward",
+      "choosing_signature_strict": "plasticity + state + assoc + valence + reward",
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 7.208984,
+          "worst_approach_share": 0.27619
+        },
+        {
+          "chooser": true,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 11.367188,
+          "worst_approach_share": 0.537792
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 9.96875,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 10.263672,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 9.855469,
+          "worst_approach_share": 0.37156
+        }
+      ],
+      "probe": {
+        "intact": -0.004883,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.005371,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.051758,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.000488,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": -0.010742,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": -0.002441,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 3,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "chooses by plasticity + assoc + valence + reward",
+      "solution_strict": "chooses by plasticity + state + assoc + valence + reward"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 13.248047,
+        "worst_approach_share": 0.439578,
+        "worst_net_bites": 9.921875
+      },
+      "cell": 1,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "plasticity off"
+      ],
+      "eating_signature": "plasticity",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 5.341797,
+          "worst_approach_share": 0.368889
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 11.984375,
+          "worst_approach_share": 0.373535
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 8.318359,
+          "worst_approach_share": 0.225015
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 7.054688,
+          "worst_approach_share": 0.329992
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 6.896484,
+          "worst_approach_share": 0.383739
+        }
+      ],
+      "probe": {
+        "intact": 0.387207,
+        "learner": true,
+        "lesions": [
+          {
+            "index": 0.002441,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.084473,
+            "lesion": "state silenced"
+          },
+          {
+            "index": 0.012207,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.016113,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.039551,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": [
+          "plasticity off",
+          "state silenced",
+          "assoc silenced",
+          "valence silenced",
+          "reward silenced"
+        ],
+        "signature": "plasticity + state + assoc + valence + reward"
+      },
+      "seed": 4,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by plasticity",
+      "solution_strict": "eats by plasticity"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 9.763672,
+        "worst_approach_share": 0.250393,
+        "worst_net_bites": 2.070313
+      },
+      "cell": 1,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "eating_signature": "assoc + valence",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 5.818359,
+          "worst_approach_share": 0.293292
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 7.617188,
+          "worst_approach_share": 0.163793
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 4.363281,
+          "worst_approach_share": 0.296758
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 3.898438,
+          "worst_approach_share": 0.327493
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 5.890625,
+          "worst_approach_share": 0.286335
+        }
+      ],
+      "probe": {
+        "intact": 0.089355,
+        "learner": false,
+        "lesions": [
+          {
+            "index": 0.004883,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.005371,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.02002,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.026367,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.01709,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 5,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by assoc + valence",
+      "solution_strict": "eats by assoc + valence"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": false,
+        "chooser_strict": false,
+        "eats": true,
+        "mean_net_bites": 7.708984,
+        "worst_approach_share": 0.354319,
+        "worst_net_bites": 5.496094
+      },
+      "cell": 1,
+      "choosing_parts": null,
+      "choosing_parts_strict": null,
+      "choosing_signature": null,
+      "choosing_signature_strict": null,
+      "creatures": 256,
+      "eating_parts": [],
+      "eating_signature": "none",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "plasticity off",
+          "mean_net_bites": 7.390625,
+          "worst_approach_share": 0.344262
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 7.859375,
+          "worst_approach_share": 0.384298
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 7.148438,
+          "worst_approach_share": 0.342317
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 7.753906,
+          "worst_approach_share": 0.333418
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "reward silenced",
+          "mean_net_bites": 7.179688,
+          "worst_approach_share": 0.357827
+        }
+      ],
+      "probe": {
+        "intact": -0.086914,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.072754,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.003906,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.062012,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": -0.061523,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": -0.062012,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 6,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "eats by none",
+      "solution_strict": "eats by none"
+    },
+    {
+      "architecture": "insect",
+      "behaviour": {
+        "chooser": true,
+        "chooser_strict": true,
+        "eats": true,
+        "mean_net_bites": 5.439453,
+        "worst_approach_share": 0.696471,
+        "worst_net_bites": 1.152344
+      },
+      "cell": 1,
+      "choosing_parts": [
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "choosing_parts_strict": [
+        "state silenced",
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "choosing_signature": "assoc + valence",
+      "choosing_signature_strict": "state + assoc + valence",
+      "creatures": 256,
+      "eating_parts": [
+        "state silenced",
+        "assoc silenced",
+        "valence silenced"
+      ],
+      "eating_signature": "state + assoc + valence",
+      "generation": 400,
+      "lesions": [
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "plasticity off",
+          "mean_net_bites": 5.300781,
+          "worst_approach_share": 0.666667
+        },
+        {
+          "chooser": true,
+          "chooser_strict": false,
+          "lesion": "state silenced",
+          "mean_net_bites": 0.425781,
+          "worst_approach_share": 0.592727
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "assoc silenced",
+          "mean_net_bites": 1.355469,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": false,
+          "chooser_strict": false,
+          "lesion": "valence silenced",
+          "mean_net_bites": 1.818359,
+          "worst_approach_share": 0.0
+        },
+        {
+          "chooser": true,
+          "chooser_strict": true,
+          "lesion": "reward silenced",
+          "mean_net_bites": 4.833984,
+          "worst_approach_share": 0.669492
+        }
+      ],
+      "probe": {
+        "intact": -0.022949,
+        "learner": false,
+        "lesions": [
+          {
+            "index": -0.01123,
+            "lesion": "plasticity off"
+          },
+          {
+            "index": 0.0,
+            "lesion": "state silenced"
+          },
+          {
+            "index": -0.027832,
+            "lesion": "assoc silenced"
+          },
+          {
+            "index": 0.010254,
+            "lesion": "valence silenced"
+          },
+          {
+            "index": 0.001953,
+            "lesion": "reward silenced"
+          }
+        ],
+        "parts": null,
+        "signature": null
+      },
+      "seed": 7,
+      "senses": {
+        "len": 20,
+        "others": null,
+        "predators": null,
+        "rays": 7,
+        "smell": 14,
+        "types": 2
+      },
+      "solution": "chooses by assoc + valence",
+      "solution_strict": "chooses by state + assoc + valence"
+    }
+  ],
+  "predators_kept": false,
+  "source": "parts"
+}

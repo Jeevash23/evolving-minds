@@ -25,6 +25,7 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - The timeline of the instrument shows learning within a life. A new lane has the share of good ones among everyone's bites, beside the share of the food there that is good, which is where a creature that takes whatever comes would be. The bites of the chosen creature are marked one by one.
 - The Instrument button opens the run that is open. Before, it went on showing the last run looked at.
 - On the grid of a sweep, `t` or the button "Over generations" draws the learning index or the foraging of every cell over the generations, as the median of its seeds and the band of their middle half, all on one scale. The mouse reads all cells at the same generation.
+- On the grid's measure of parts, a click on a cell lists its seeds with each part of the brain silenced, from the reply of `em converge`. Seeds that need the same parts stand together, and the top line counts how many need each part. Before, a cell showed one percentage.
 - On the grid a click on a dot opens the run at that seed.
 - The grid shows foraging for runs that have no learning probe. Before, it said that they were not probed. A tile names the seeds whose log cannot be read.
 - The curves of the Overview draw the lowest and the highest measured value in every column of pixels, so no peak is lost. Before, a long run was drawn from every n-th generation, and most values of a probe that is measured now and then were skipped. The readout names the generation a value was measured in.
