@@ -1241,6 +1241,18 @@ mod tests {
         Cell { index, name: String::new(), settings: settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), config_hash: String::new(), run_dir: String::new(), config: None }
     }
 
+    /// Going back from the seeds of a cell lands on that cell.
+    #[test]
+    fn going_back_from_a_cell_lands_on_it() {
+        let mut shell = Shell::new(std::env::temp_dir(), Default::default());
+        (shell.tile_at, shell.scroll) = (7, 120.0);
+        shell.act(Click::Parts(Some("a".into())));
+        assert_eq!((shell.tile_at, shell.scroll), (0, 0.0));
+        shell.tile_at = 3;
+        shell.act(Click::Parts(None));
+        assert_eq!((shell.tile_at, shell.scroll, shell.parts.is_none()), (7, 120.0, true));
+    }
+
     /// The readout of a curve says how many seeds it is of, and the table of
     /// parts which generation it tested.
     #[test]

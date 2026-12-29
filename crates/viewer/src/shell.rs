@@ -309,6 +309,8 @@ pub struct Shell {
     /// and the tile of the grid, as a place in `tiles`.
     seed_at: usize,
     tile_at: usize,
+    /// Where the grid was scrolled to, and its tile, when a cell was opened.
+    left_grid: (f32, usize),
     /// The tiles of the grid as last drawn, with the grid's top as 0.
     tiles: Vec<grid::Target>,
     /// Where the top of the grid is on screen, which moves as it scrolls.
@@ -446,6 +448,7 @@ impl Shell {
             armed: None,
             seed_at: 0,
             tile_at: 0,
+            left_grid: (0.0, 0),
             tiles: Vec::new(),
             grid_top: 0.0,
             cursor: 0,
@@ -961,7 +964,14 @@ impl Shell {
             Click::Parts(dir) => {
                 (self.parts, self.compare) = (dir, false);
                 self.picks.clear();
-                (self.scroll, self.tile_at) = (0.0, 0);
+                // Going back lands on the cell that was opened.
+                let grid = std::mem::take(&mut self.left_grid);
+                if self.parts.is_some() {
+                    self.left_grid = (self.scroll, self.tile_at);
+                    (self.scroll, self.tile_at) = (0.0, 0);
+                } else {
+                    (self.scroll, self.tile_at) = grid;
+                }
                 self.entered = true;
                 Ok(String::new())
             }
