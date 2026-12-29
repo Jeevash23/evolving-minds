@@ -2633,8 +2633,11 @@ impl Shell {
             c.rect(gx(a.at), r.y, 1.0, r.h, t.text);
             // On the side where there is room for the words.
             let (x, words) = (gx(a.at), "COMMON ANCESTOR");
-            let left = x + 16.0 + c.measure(words, Font::MonoSmall) > r.x + r.w;
-            c.label(if left { x - 8.0 - c.measure(words, Font::MonoSmall) } else { x + 8.0 }, r.y + 6.0, words, Font::MonoSmall, t.text);
+            let wide = c.measure(words, Font::MonoSmall);
+            let x = if x + 16.0 + wide > r.x + r.w { x - 8.0 - wide } else { x + 8.0 };
+            // On a ground of their own, because a branch may pass behind them.
+            c.rect(x - 3.0, r.y + 4.0, wide + 6.0, c.line_h(Font::MonoSmall) + 3.0, t.surface);
+            c.label(x, r.y + 6.0, words, Font::MonoSmall, t.text);
         }
         let ay = cy0 + ch0 + 2.0;
         let every = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0].into_iter().find(|e| (end - first) / e <= (r.w / 70.0).clamp(4.0, 14.0)).unwrap_or(1000.0);
