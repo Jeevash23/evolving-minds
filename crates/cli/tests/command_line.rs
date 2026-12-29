@@ -78,3 +78,25 @@ fn the_version_is_told() {
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(text.lines().count() == 1 && text.contains(em_engine::config::ENGINE_VERSION), "{text}");
 }
+
+#[test]
+fn a_copied_run_is_not_resumed_into_another_folder() {
+    let p = Place::new("resume");
+    let run = folder(&p.ask("run small.yaml --seeds 2 --stop-at 4"));
+    let copy = |to: &str| assert!(Command::new("cp").args(["-r", &run, to]).current_dir(&p.0).status().unwrap().success());
+    copy("runs/copy");
+    let name = run.rsplit('/').next().unwrap().to_string();
+    let said = p.refused("resume runs/copy");
+    assert!(said.contains(&name), "the message must name the folder: {said}");
+    let at = |dir: &str| p.ask(&format!("status {dir}"))["seeds"][0]["generation"].as_u64().unwrap();
+    assert_eq!((at("runs/copy"), at(&run)), (4, 4), "nothing may be written");
+    // Under its own name a copy carries on, and the first run stays.
+    std::fs::create_dir(p.path("elsewhere")).unwrap();
+    copy("elsewhere");
+    assert_eq!(p.ask(&format!("resume elsewhere/{name}/"))["seeds_complete"], 2);
+    assert_eq!((at(&format!("elsewhere/{name}")), at(&run)), (6, 4));
+    // So does a run named by the folder one is in.
+    let out = Command::new(env!("CARGO_BIN_EXE_em")).args(["resume", ".", "--json", "--quiet"]).current_dir(p.path(&run)).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(at(&run), 6);
+}
