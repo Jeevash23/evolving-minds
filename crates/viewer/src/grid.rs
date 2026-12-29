@@ -6,7 +6,7 @@
 //! above the grid. The tiles marked "all" pool the seeds of a row, of a
 //! column, or of the whole grid.
 
-use super::overview::{band, curve, figure, measured_near};
+use super::overview::{band, curve, figure};
 use super::*;
 use crate::data::{Alike, Curve, SweepCell, SweepData, Tested, Way};
 use em_engine::runner::{HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, LEARNER_INDEX};
@@ -29,9 +29,9 @@ const ALIKE: usize = 4;
 /// What the tiles show over the generations, for the measures that every
 /// generation has. The first two are about one number, the index.
 const OVER_TIME: [&str; 3] = [
-    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number is that of the end of the runs. Every tile has the same scale",
-    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number is that of the end of the runs. Every tile has the same scale",
-    "Mean net energy from food per creature. The line is the median of the seeds of a cell and the band their middle half. The large number is that of the end of the runs. Every tile has the same scale",
+    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number counts the learners at the end. Every tile has the same scale",
+    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number is the mean of the seeds at the end. Every tile has the same scale",
+    "Mean net energy from food per creature. The line is the median of the seeds of a cell and the band their middle half. The large number is the mean of the seeds at the end. Every tile has the same scale",
 ];
 
 const TILE_H: f32 = 80.0;
@@ -107,6 +107,8 @@ struct Drawn<'a> {
     curve: &'a Curve,
     ends: (f64, f64),
     generations: usize,
+    /// What a generation is called.
+    step: &'static str,
     line: Option<f64>,
     /// The generation pointed at, in any of the tiles.
     at: Option<usize>,
@@ -185,7 +187,7 @@ impl Shell {
             Key::Char('m') => self.act(Click::Measure((self.measure + 1) % MEASURES.len() as u8)),
             Key::Char(ch @ '1'..='7') => self.act(Click::Measure(ch as u8 - b'1')),
             Key::Char('c') if self.parts.is_none() => self.act(Click::Compare),
-            Key::Char('t') => self.act(Click::Curves),
+            Key::Char('t') if self.parts.is_none() && (self.measure as usize) < OVER_TIME.len() => self.act(Click::Curves),
             // Which verdict on choosing by cue leads: the stricter, or the old.
             Key::Char('v') => {
                 self.old_verdict = !self.old_verdict;
@@ -365,7 +367,7 @@ impl Shell {
             // Folders of a sweep are made at its start. A cell with no
             // generation done yet is waiting for its turn.
             let moved = cells.iter().any(|c| self.runs.iter().find(|r| r.dir == c.dir).is_some_and(|r| r.progress().0 > 0));
-            return nothing(if !started { "not started" } else if moved { "not probed" } else { "waiting" });
+            return nothing(if !started { "not started" } else if !moved { "waiting" } else if measure == 2 { "nothing logged" } else { "not probed" });
         }
         match measure {
             0 => {
@@ -408,6 +410,7 @@ impl Shell {
         }
         let index: Vec<f64> = cells.iter().flat_map(|c| c.index.iter().copied()).collect();
         let forage: Vec<f64> = cells.iter().flat_map(|c| c.foraging.iter().copied()).collect();
+        let last = if cells.iter().any(|c| c.eco) { "over the last five epochs" } else { "over the last five generations" };
         // A seed whose log is damaged is in none of these numbers.
         let lost: usize = cells.iter().map(|c| c.unread).sum();
         let lost = if lost > 0 { format!(". The logs of {} cannot be read and are left out", seeds_text(lost)) } else { String::new() };
@@ -415,7 +418,7 @@ impl Shell {
             return format!("{what}. Nothing logged yet{lost}");
         }
         if index.is_empty() {
-            return format!("{what}. Foraging {} over the last five generations. The learning probe has not run{lost}{}", num(mean(&forage).unwrap_or(0.0), 2), if opens { ". Click to open the run" } else { "" });
+            return format!("{what}. Foraging {} {last}. The learning probe has not run{lost}{}", num(mean(&forage).unwrap_or(0.0), 2), if opens { ". Click to open the run" } else { "" });
         }
         let learners = index.iter().filter(|&&x| x > LEARNER_INDEX).count();
         let wrong = index.iter().filter(|&&x| x < -LEARNER_INDEX).count();
@@ -423,7 +426,7 @@ impl Shell {
         if wrong > 0 {
             s += &format!(", {wrong} learn the wrong way round");
         }
-        s += &format!(". Mean index {}, foraging {} over the last five generations", num(mean(&index).unwrap_or(0.0), 3), num(mean(&forage).unwrap_or(0.0), 2));
+        s += &format!(". Mean index {}, foraging {} {last}", num(mean(&index).unwrap_or(0.0), 3), num(mean(&forage).unwrap_or(0.0), 2));
         s += &lost;
         if opens {
             s += ". Click to open the run";
@@ -468,7 +471,7 @@ impl Shell {
         // The value at the generation pointed at, on the right.
         let mut right = r.x + r.w - if chosen.is_some() { 34.0 } else { 16.0 };
         if let Some(d) = tile.drawn {
-            if let Some(v) = d.at.and_then(|g| measured_near(&d.curve.middle, g)).map(|g| d.curve.middle[g]) {
+            if let Some(v) = d.at.and_then(|g| d.curve.near(g)).map(|g| d.curve.middle[g]) {
                 let said = figure(v, (d.ends.1 - d.ends.0) * 0.1, false);
                 c.text_right(right + 4.0, r.y + 17.0, &said, t.mark);
                 right -= c.measure(&said, Font::Mono) + 6.0;
@@ -579,11 +582,11 @@ impl Shell {
             let end = (d.generations.max(2) - 1).to_string();
             c.label(g.x, y, "0", Font::MonoSmall, t.text3);
             c.label_right(g.x + g.w, y, &end, Font::MonoSmall, t.text3);
-            if g.w > c.measure(&end, Font::MonoSmall) * 2.0 + c.measure("generation", Font::UiSmall) + 24.0 {
-                c.label_mid(g.x + g.w * 0.5, y, "generation", Font::UiSmall, t.text3);
+            if g.w > c.measure(&end, Font::MonoSmall) * 2.0 + c.measure(d.step, Font::UiSmall) + 24.0 {
+                c.label_mid(g.x + g.w * 0.5, y, d.step, Font::UiSmall, t.text3);
             }
         }
-        if let Some(at) = d.at.and_then(|at| measured_near(&d.curve.middle, at)) {
+        if let Some(at) = d.at.and_then(|at| d.curve.near(at)) {
             c.rect(px(at), g.y - 2.0, 1.0, g.h + 4.0, alpha(t.mark, 0.8));
             c.disc(px(at), py(d.curve.middle[at]), 3.0, t.mark);
         }
@@ -769,6 +772,7 @@ impl Shell {
             (clo, chi) = (clo - 0.5, chi + 0.5);
         }
         let generations = sw.cells.iter().map(|c| c.curves[of].middle.len()).max().unwrap_or(0);
+        let step = if sw.cells.iter().any(|c| c.eco) { "epoch" } else { "generation" };
         let gutter = if drawn { [clo, chi, 0.0].iter().map(|&v| c.measure(&figure(v, chi - clo, false), Font::MonoSmall)).fold(0.0, f32::max) + 10.0 } else { 0.0 };
         let all: Vec<f64> = sw.cells.iter().flat_map(|c| dots(c).iter().copied()).collect();
         let (mut dlo, mut dhi) = (all.iter().copied().fold(f64::INFINITY, f64::min), all.iter().copied().fold(f64::NEG_INFINITY, f64::max));
@@ -911,16 +915,14 @@ impl Shell {
                                 (done as f32 / want.max(1) as f32, x.active && x.modified.elapsed().is_ok_and(|d| d.as_secs() < 60))
                             });
                             let strip = (m != 3 && !drawn && !dots(cell).is_empty()).then(|| Strip { values: dots(cell), seeds: seeds_of(cell, m), dir: &cell.dir, ends: (dlo, dhi), line: pass, index: m < 2 });
-                            let time = drawn.then(|| Drawn { curve: &cell.curves[of], ends: (clo, chi), generations, line: (m < 2).then_some(LEARNER_INDEX), at: pointed, first: k == 0, last: r + 1 == rows });
+                            let time = drawn.then(|| Drawn { curve: &cell.curves[of], ends: (clo, chi), generations, step, line: (m < 2).then_some(LEARNER_INDEX), at: pointed, first: k == 0, last: r + 1 == rows });
                             let bar = (m == 3).then(|| each[i].value.unwrap_or(0.0) as f32);
                             let mut tip = self.account(&what, &[cell], on_disk && !self.compare);
                             if let Some((frac, busy)) = partial {
                                 tip = if frac > 0.0 { format!("{} and {:.0}% done. {tip}", if busy { "At work" } else { "Stopped" }, 100.0 * frac) } else { format!("Waiting for its turn. {tip}") };
                             }
-                            if let Some(g) = pointed.filter(|_| drawn).and_then(|g| measured_near(&cell.curves[of].middle, g)) {
-                                let v = |x: &[f64]| figure(x[g], (chi - clo) * 0.1, false);
-                                let q = &cell.curves[of];
-                                tip = format!("Generation {g}, median {}, middle half {} to {}. {tip}", v(&q.middle), v(&q.half[0]), v(&q.half[1]));
+                            if let Some(g) = pointed.filter(|_| drawn).and_then(|g| cell.curves[of].near(g)) {
+                                tip = format!("{} {g}, {}. {tip}", if cell.eco { "Epoch" } else { "Generation" }, at_generation(&cell.curves[of], g, chi - clo));
                             }
                             let (count, seeds) = self.compared(m, &[cell]);
                             self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) || drawn { -1.0 } else { heat(each[i].value) }), strip, drawn: time, bar, partial, click: if m == 5 && cell.alike.as_ref().is_some_and(|a| !a.tested.is_empty()) { Some(Click::Parts(Some(cell.dir.clone()))) } else { on_disk.then(|| Click::OpenRun(cell.dir.clone())) }, tip, key, pick: Some(Pick { key, what, count, seeds }) });
@@ -988,6 +990,25 @@ fn by_way(tested: &[Tested], line: f64) -> Vec<(Way, Vec<&Tested>)> {
     groups
 }
 
+/// Which population of each seed was tested, in words.
+fn tested_at(tested: &[Tested]) -> String {
+    let all: Vec<u64> = tested.iter().filter_map(|t| t.generation).collect();
+    match (all.iter().min(), all.iter().max()) {
+        (Some(a), Some(b)) if a == b => format!("The population of each seed at generation {a}"),
+        (Some(a), Some(b)) => format!("The population of each seed at one checkpoint, from generation {a} to {b},"),
+        _ => "The population of each seed at one checkpoint".into(),
+    }
+}
+
+/// What a curve says of one generation, and of how many seeds it says it.
+fn at_generation(q: &Curve, g: usize, range: f64) -> String {
+    let v = |x: &[f64]| figure(x[g], range * 0.1, false);
+    if q.seeds[g] == 1 {
+        return format!("{} in 1 seed", v(&q.middle));
+    }
+    format!("median {} of {}, middle half {} to {}", v(&q.middle), seeds_text(q.seeds[g]), v(&q.half[0]), v(&q.half[1]))
+}
+
 /// Height of a row of the table of parts.
 const PART_ROW: f32 = 24.0;
 
@@ -1000,7 +1021,8 @@ impl Shell {
         let line = self.lead_line();
         let groups = by_way(&a.tested, line);
         let parts: Vec<&str> = a.tested[0].without.iter().map(|p| p.0.as_str()).collect();
-        let text = if parts.is_empty() { format!("{what}. Each seed's final population in the home test, measured once. This brain has no part to silence.") } else { format!("{what}. Each seed's final population in the home test, with its brain whole and with one part silenced. Each was measured once. A filled box is a part the seed needs. Without it a seed that chooses is no longer above {line}, and a seed that only eats gets less than half its net bites.") };
+        let of = tested_at(&a.tested);
+        let text = if parts.is_empty() { format!("{what}. {of} in the home test, measured once. This brain has no part to silence.") } else { format!("{what}. {of} in the home test, with its brain whole and with one part silenced. Each was measured once. A filled box is a part the seed needs. Without it a seed that chooses is no longer above {line}, and a seed that only eats gets less than half its net bites.") };
         let mut y = r.y;
         for said in wrap(c, &text, Font::UiSmall, r.w - 8.0) {
             c.label(r.x, y, &said, Font::UiSmall, t.text2);
@@ -1217,6 +1239,21 @@ mod tests {
 
     fn cell(index: usize, settings: &[(&str, &str)]) -> Cell {
         Cell { index, name: String::new(), settings: settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), config_hash: String::new(), run_dir: String::new(), config: None }
+    }
+
+    /// The readout of a curve says how many seeds it is of, and the table of
+    /// parts which generation it tested.
+    #[test]
+    fn a_reading_says_what_it_is_of() {
+        let q = Curve { middle: vec![2.0, -1.0], half: [vec![1.0, -1.0], vec![3.0, -1.0]], seeds: vec![4, 1] };
+        assert_eq!(at_generation(&q, 0, 10.0), "median 2.00 of 4 seeds, middle half 1.00 to 3.00");
+        assert_eq!(at_generation(&q, 1, 10.0), "-1.00 in 1 seed");
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/parts-converge.json");
+        let reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let mut tested = crate::data::load_converge(&file).unwrap().into_values().next().unwrap().tested;
+        assert_eq!(tested_at(&tested), format!("The population of each seed at generation {}", reply["populations"][0]["generation"]));
+        tested[0].generation = Some(3);
+        assert!(tested_at(&tested).contains("from generation 3 to "));
     }
 
     /// Axes come out slowest first, a setting that never changes is not an

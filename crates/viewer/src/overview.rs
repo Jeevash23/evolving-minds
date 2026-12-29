@@ -6,7 +6,7 @@
 //! holds the middle half of them, and a paler one that holds them all.
 
 use super::*;
-use crate::data::{counts, MANY};
+use crate::data::{counts, measured_near, MANY};
 
 /// The least height of a plot before the column of plots scrolls.
 const PLOT_H: f32 = 112.0;
@@ -80,11 +80,6 @@ pub(super) fn curve(c: &mut Canvas, v: &[f64], px: impl Fn(usize) -> f32, py: im
     if let [only] = points[..] {
         c.disc(px(only), py(v[only]), width + 0.7, col);
     }
-}
-
-/// The generation nearest to `g` in which this series was measured.
-pub(super) fn measured_near(v: &[f64], g: usize) -> Option<usize> {
-    (0..v.len()).filter(|&i| !v[i].is_nan()).min_by_key(|&i| i.abs_diff(g))
 }
 
 /// A value of a series, with as many digits as its range on the axis

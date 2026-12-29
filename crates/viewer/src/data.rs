@@ -113,11 +113,14 @@ pub fn converge_file(root: &Path, name: &str) -> PathBuf {
     CONVERGE.get().cloned().unwrap_or_else(|| listed_dir(root).join(format!("{name}.converge.json")))
 }
 
-/// What the final population of one seed does with its brain whole and with
-/// each part of it silenced, from an `em converge` reply.
+/// What the population of one seed at one checkpoint does with its brain
+/// whole and with each part of it silenced, from an `em converge` reply.
 #[derive(Clone, Debug)]
 pub struct Tested {
     pub seed: u32,
+    /// The generation of that checkpoint, the latest unless the reply was
+    /// made with another.
+    pub generation: Option<u64>,
     /// Share of approaches to good food in the worse of its test lives, and
     /// net bites a creature, with the brain whole.
     pub share: f64,
@@ -147,6 +150,7 @@ impl Tested {
         let named = |v: &serde_json::Value| list.iter().position(|l| l["lesion"] == *v);
         Some(Tested {
             seed: p["seed"].as_u64()? as u32,
+            generation: p["generation"].as_u64(),
             share: f(&p["behaviour"]["worst_approach_share"]),
             net: f(&p["behaviour"]["mean_net_bites"]),
             eats: p["behaviour"]["eats"] == true,
@@ -555,6 +559,9 @@ pub struct Spread {
 pub struct Curve {
     pub middle: Vec<f64>,
     pub half: [Vec<f64>; 2],
+    /// How many seeds measured each generation. In a cell that is not
+    /// finished they are fewer towards the end.
+    pub seeds: Vec<usize>,
 }
 
 impl Curve {
@@ -568,9 +575,21 @@ impl Curve {
             c.middle.push(quantile(&v, 0.5));
             c.half[0].push(quantile(&v, 0.25));
             c.half[1].push(quantile(&v, 0.75));
+            c.seeds.push(v.len());
         }
         c
     }
+
+    /// The generation nearest to `g` that was measured. None where no seed
+    /// has come as far as `g`, so no older value is given for it.
+    pub fn near(&self, g: usize) -> Option<usize> {
+        if g < self.middle.len() { measured_near(&self.middle, g) } else { None }
+    }
+}
+
+/// The generation nearest to `g` in which this series was measured.
+pub fn measured_near(v: &[f64], g: usize) -> Option<usize> {
+    (0..v.len()).filter(|&i| !v[i].is_nan()).min_by_key(|&i| i.abs_diff(g))
 }
 
 /// The value a share `q` of the way through sorted values, between two of
@@ -620,6 +639,8 @@ pub struct SweepCell {
     pub curves: Arc<[Curve; 2]>,
     /// Seeds whose log cannot be read.
     pub unread: usize,
+    /// Its worlds go on from epoch to epoch.
+    pub eco: bool,
     /// How alike its seeds ended, if a converge reply holds this cell.
     pub alike: Option<Alike>,
     /// What the cell's files looked like when it was read.
@@ -695,9 +716,9 @@ fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Optio
             let stamp = stamps.get(i).copied().unwrap_or(0);
             if let Some(old) = before.and_then(|b| b.cells.iter().find(|c| c.dir == dir && c.stamp == stamp)) {
                 let alike = alike_of(&dir);
-                return SweepCell { dir, at, seeds: old.seeds, index: old.index.clone(), foraging: old.foraging.clone(), seeds_of: old.seeds_of.clone(), curves: old.curves.clone(), unread: old.unread, alike, stamp };
+                return SweepCell { dir, at, seeds: old.seeds, index: old.index.clone(), foraging: old.foraging.clone(), seeds_of: old.seeds_of.clone(), curves: old.curves.clone(), unread: old.unread, eco: old.eco, alike, stamp };
             }
-            let seeds = runner::load_run(&dir).map(|(_, m)| m.seeds).unwrap_or_default();
+            let (seeds, eco) = runner::load_run(&dir).map(|(cfg, m)| (m.seeds, cfg.ecological())).unwrap_or_default();
             let (mut index, mut foraging, mut seeds_of, mut logs, mut unread) = (Vec::new(), Vec::new(), [Vec::new(), Vec::new()], Vec::new(), 0);
             for &s in &seeds {
                 let sdir = runner::seed_dir(&dir, s);
@@ -718,7 +739,7 @@ fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Optio
             }
             let curves = Arc::new([0, 1].map(|k| Curve::of(&logs.iter().map(|l| l[k].as_slice()).collect::<Vec<_>>())));
             let alike = alike_of(&dir);
-            SweepCell { dir, at, seeds: seeds.len(), index, foraging, seeds_of, curves, unread, alike, stamp }
+            SweepCell { dir, at, seeds: seeds.len(), index, foraging, seeds_of, curves, unread, eco, alike, stamp }
         })
         .collect();
     Ok(SweepData { name: name.to_string(), stamp, seeds: sweep.seeds, axes, cells, converge: alike.is_some().then(|| wanted.clone()), converge_wanted: wanted })
@@ -1138,6 +1159,9 @@ mod tests {
         assert!(c.middle[1].is_nan() && c.half[0][1].is_nan());
         assert_eq!((c.middle.len(), c.middle[2], c.half[0][2], c.half[1][2]), (3, 6.0, 5.5, 6.5));
         assert!(Curve::of(&[]).middle.is_empty());
+        // How many seeds that is, and no value for where none has been.
+        assert_eq!(c.seeds, [5, 0, 2]);
+        assert_eq!((c.near(1), c.near(2), c.near(3)), (Some(0), Some(2), None));
     }
 
     /// A generation with both a replay and a checkpoint is shown from the
