@@ -177,6 +177,9 @@ fn a_job_starts_where_there_is_no_systemd_session() {
         call("run_status", serde_json::json!({ "run_dir": v["run_dir"] })).is_ok_and(|s| s["seeds_complete"] == 1)
     });
     assert!(done, "the job did not run to its end");
+    // A copied run is refused at once, not by a job nobody hears from.
+    assert!(Command::new("cp").args(["-r", v["run_dir"].as_str().unwrap(), "runs/copy"]).current_dir(&p.0).status().unwrap().success());
+    assert!(call("resume_run", serde_json::json!({ "run_dir": "runs/copy" })).unwrap_err().contains("belongs in a folder named"));
     // A second job on the same run folder is refused while the first works.
     let small = std::fs::read_to_string(p.path("small.yaml")).unwrap();
     std::fs::write(p.path("long.yaml"), small.replace("name: small", "name: long").replace("generations: 6", "generations: 1000000")).unwrap();

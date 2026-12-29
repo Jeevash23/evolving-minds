@@ -834,7 +834,8 @@ impl Shell {
                 Ok(String::new())
             }
             Click::Resume => match self.info() {
-                Some(i) => data::start_job(&self.root, &i.unit, &["resume".into(), i.dir.display().to_string(), "--quiet".into()]).map(|how| format!("Resumed in the background{how}")),
+                // Said here, because a job that is refused later says it to nobody.
+                Some(i) => runner::resumable(&i.dir).and_then(|_| data::start_job(&self.root, &i.unit, &["resume".into(), i.dir.display().to_string(), "--quiet".into()])).map(|how| format!("Resumed in the background{how}")),
                 None => Err("no run open".into()),
             },
             Click::Plot | Click::TreeAt => self.open_nearest(),

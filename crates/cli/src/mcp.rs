@@ -226,6 +226,8 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
         }
         "resume_run" => {
             let dir = need("run_dir")?;
+            // Said here, because a job that is refused later says it to nobody.
+            em_engine::runner::resumable(Path::new(&dir))?;
             let job = job_name(&Path::new(&dir).file_name().unwrap_or_default().to_string_lossy());
             let process = background(&job, &["resume".into(), dir.clone(), "--quiet".into()])?;
             Ok(started(&job, process, json!({ "run_dir": dir })))

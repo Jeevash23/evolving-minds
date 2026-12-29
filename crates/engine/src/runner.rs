@@ -375,21 +375,27 @@ pub fn load_run(dir: &Path) -> Res<(Config, Manifest)> {
     Ok((cfg, manifest))
 }
 
-/// Carry on every unfinished seed of an existing run folder. A run is
-/// written under the name its config gives, so a folder with another name,
-/// such as a copy, is refused. Going on would write into the folder of that
-/// name beside it and leave this one as it is.
-pub fn resume(dir: &Path, opt: &Options) -> Res<Vec<Progress>> {
+/// Open a run folder that is to be carried on. A run is written under the
+/// name its config gives, so a folder with another name, such as a copy, is
+/// refused. Going on would write into the folder of that name beside it and
+/// leave this one as it is. Returns the folder the run is in as well.
+pub fn resumable(dir: &Path) -> Res<(Config, Manifest, PathBuf)> {
     let (cfg, manifest) = load_run(dir)?;
     // `.` and `..` have no name of their own, so they are looked up.
     let dir = if dir.file_name().is_some() { dir.to_path_buf() } else { fs::canonicalize(dir).or_else(|e| err(dir.display(), e))? };
-    let out = dir.parent().unwrap_or(Path::new("."));
-    let want = run_dir(out, &cfg);
+    let out = dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let want = run_dir(&out, &cfg);
     if dir.file_name() != want.file_name() {
         let name = want.file_name().unwrap_or_default().to_string_lossy().to_string();
         return err(dir.display(), format!("this run's config belongs in a folder named {name}, and a run carries on only under that name. Give the folder that name, in another place if the name is taken here"));
     }
-    Ok(run_all(cfg, out, &manifest.seeds, opt)?.1)
+    Ok((cfg, manifest, out))
+}
+
+/// Carry on every unfinished seed of an existing run folder.
+pub fn resume(dir: &Path, opt: &Options) -> Res<Vec<Progress>> {
+    let (cfg, manifest, out) = resumable(dir)?;
+    Ok(run_all(cfg, &out, &manifest.seeds, opt)?.1)
 }
 
 /// What a person calls a run and thinks about it. Kept in `label.json` in
