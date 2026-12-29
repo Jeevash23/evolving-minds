@@ -155,6 +155,58 @@ fn a_seed_with_a_damaged_log_is_named() {
     commands(&|c| assert!(p.ask(c).get("seeds_unreadable").is_none(), "em {c}: a log that is not there yet"));
 }
 
+/// Damage of any kind gives a reply that is JSON and names the seed. Some of
+/// it makes the Parquet reader panic, which used to end the program.
+#[test]
+fn damage_anywhere_in_a_log_is_said() {
+    let p = Place::new("damage");
+    let run = folder(&p.ask("run small.yaml --seeds 2"));
+    let log = p.path(&run).join("seed-001/generations.parquet");
+    let whole = std::fs::read(&log).unwrap();
+    let mut named = 0;
+    for at in 300..560 {
+        let mut bad = whole.clone();
+        bad[at] = 255;
+        std::fs::write(&log, &bad).unwrap();
+        let c = if at % 2 == 0 { "report" } else { "series" };
+        let out = p.em(&format!("{c} {run} --json --quiet"));
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("em {c}, damaged at {at}: {e}. {:?}", out.status));
+        assert!(out.status.success(), "em {c}, damaged at {at}: {v}");
+        named += v.get("seeds_unreadable").is_some() as usize;
+    }
+    // The file has no checksums, so damage that only changes a number passes.
+    assert!(named > 60, "{named} of 260");
+}
+
+#[test]
+fn a_finished_seed_with_a_damaged_log_is_not_called_complete() {
+    let p = Place::new("finished");
+    let run = folder(&p.ask("run small.yaml --seeds 2"));
+    let log = p.path(&run).join("seed-001/generations.parquet");
+    let whole = std::fs::read(&log).unwrap();
+    std::fs::write(&log, &whole[..400]).unwrap();
+    let damaged = std::fs::read(&log).unwrap();
+    for c in ["run small.yaml --seeds 2".to_string(), format!("resume {run}")] {
+        let v = p.ask(&c);
+        assert_eq!((v["complete"].as_bool(), v["seeds_complete"].as_u64(), v["seeds_unreadable"][0]["seed"].as_u64()), (Some(false), Some(1), Some(1)), "em {c}: {v}");
+        let text = String::from_utf8_lossy(&p.em(&c).stdout).to_string();
+        assert!(text.contains("1 of 2 seeds complete") && text.contains("The log of seed 1") && text.contains("not lived again"), "{text}");
+    }
+    assert_eq!(std::fs::read(&log).unwrap(), damaged, "nothing may be written");
+    // The series of the other seed is there, and this one is named.
+    let v = p.ask(&format!("series {run} --col foraging"));
+    assert!(v["seeds"].get("0").is_some() && v["seeds"].get("1").is_none() && v["seeds_unreadable"][0]["seed"] == 1, "{v}");
+    std::fs::write(p.path(&run).join("seed-000/generations.parquet"), "no").unwrap();
+    assert!(p.refused(&format!("series {run} --col foraging")).contains("no log of this run can be read"));
+    // Of a sweep too.
+    std::fs::write(p.path("pair.sweep.yaml"), "name: pair\nbase: small.yaml\nseeds: 2\naxes:\n  world.fixity: [1.0, 0.5]\n").unwrap();
+    let v = p.ask("sweep pair.sweep.yaml");
+    assert_eq!((v["complete"].as_bool(), v["runs_complete"].as_u64()), (Some(true), Some(4)));
+    std::fs::write(p.path(v["sweep"]["cells"][1]["run_dir"].as_str().unwrap()).join("seed-000/generations.parquet"), "no").unwrap();
+    let v = p.ask("sweep pair.sweep.yaml");
+    assert_eq!((v["complete"].as_bool(), v["runs_complete"].as_u64(), v["seeds_unreadable"][0]["cell"].as_u64(), v["seeds_unreadable"][0]["seed"].as_u64()), (Some(false), Some(3), Some(1), Some(0)));
+}
+
 #[test]
 fn a_job_starts_where_there_is_no_systemd_session() {
     use std::io::{BufRead, BufReader, Write};

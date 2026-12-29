@@ -427,6 +427,14 @@ impl Shell {
                 pointed = Some(s.seed);
             }
             c.text(PAD + 18.0, ty, &format!("{:03}", s.seed), ink);
+            if let Some(why) = &s.fault {
+                c.label(PAD + 58.0, ty, "log cannot be read", Font::UiSmall, t.warning);
+                if self.hot(r) {
+                    self.hint(id("fault", s.seed as u64), &format!("What this seed logged is missing from the curves. {why}"));
+                }
+                self.hits.push((r, Click::Seed(Some(s.seed))));
+                continue;
+            }
             let (bx, by, bw) = (PAD + 58.0, ty + c.ch * 0.5 - 3.0, 84.0);
             match progress(s.seed) {
                 Some(p) if info.complete() => {

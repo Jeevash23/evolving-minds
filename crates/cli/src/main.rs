@@ -308,9 +308,30 @@ fn options(a: &Args) -> Result<Options, String> {
     })
 }
 
-fn summary(dir: &Path, seeds: &[Progress]) -> Value {
-    let done = seeds.iter().filter(|p| p.complete).count();
-    json!({ "run_dir": dir.display().to_string(), "seeds": seeds, "seeds_complete": done, "complete": done == seeds.len() })
+/// The reply of `em run` and `em resume`, and its text. A seed that lived
+/// all its generations but whose log cannot be read is not counted as
+/// complete, and is named.
+fn summary(dir: &Path, seeds: &[Progress]) -> (Value, String) {
+    let whole = readable(seeds.iter().map(|p| (dir, p)));
+    let done = whole.iter().filter(|&&w| w).count();
+    let mut v = json!({ "run_dir": dir.display().to_string(), "seeds": seeds, "seeds_complete": done, "complete": done == seeds.len() });
+    let mut text = format!("{done} of {} seeds complete in {}", seeds.len(), dir.display());
+    let bad = seeds.iter().zip(&whole).filter(|(p, &w)| p.complete && !w).map(|(p, _)| (None, dir.to_path_buf(), p.seed));
+    learners::say_unreadable(&mut v, &mut text, bad);
+    if v.get("seeds_unreadable").is_some() {
+        text += UNREADABLE_NOTE;
+    }
+    (v, text)
+}
+
+/// What can be done about a finished seed whose log cannot be read.
+const UNREADABLE_NOTE: &str = "\nA finished seed is not lived again. To make its log anew, move its folder away and run the same command again.";
+
+/// Which of these seeds, each with its run folder, are complete and have a
+/// log that can be read.
+fn readable<'a>(seeds: impl Iterator<Item = (&'a Path, &'a Progress)>) -> Vec<bool> {
+    let all: Vec<(&Path, &Progress)> = seeds.collect();
+    runner::parallel(all.len(), 0, |k| all[k].1.complete && store::log_fault(&runner::seed_dir(all[k].0, all[k].1.seed)).is_none())
 }
 
 fn save(a: &Args, v: &Value) -> Result<(), String> {
@@ -397,10 +418,19 @@ fn command(a: &Args) -> Result<(Value, String), String> {
             let mut sweep = sweep;
             sweep.seeds = seeds;
             let done = em_engine::sweep::run(&sweep, &out, seeds, &options(a)?)?;
-            let complete = done.iter().filter(|p| p.complete).count();
+            // The replies come cell by cell, and seed by seed in each.
+            let dirs: Vec<(usize, PathBuf)> = sweep.cells.iter().flat_map(|c| (0..seeds).map(|_| (c.index, PathBuf::from(&c.run_dir)))).collect();
+            let whole = readable(dirs.iter().zip(&done).map(|((_, dir), p)| (dir.as_path(), p)));
+            let complete = whole.iter().filter(|&&w| w).count();
             let manifest = em_engine::sweep::manifest_path(&out, &sweep.name);
             text += &format!("{complete} of {} runs complete. Summary: em report {}", done.len(), manifest.display());
-            Ok((json!({ "sweep": sweep, "manifest": manifest.display().to_string(), "runs": done.len(), "runs_complete": complete, "complete": complete == done.len() }), text))
+            let mut v = json!({ "sweep": sweep, "manifest": manifest.display().to_string(), "runs": done.len(), "runs_complete": complete, "complete": complete == done.len() });
+            let bad = dirs.iter().zip(done.iter().zip(&whole)).filter(|(_, (p, &w))| p.complete && !w).map(|((cell, dir), (p, _))| (Some(*cell), dir.clone(), p.seed));
+            learners::say_unreadable(&mut v, &mut text, bad);
+            if v.get("seeds_unreadable").is_some() {
+                text += UNREADABLE_NOTE;
+            }
+            Ok((v, text))
         }
         "run" => {
             let mut cfg = Config::load_new(&a.path(1, "config file")?)?;
@@ -411,16 +441,12 @@ fn command(a: &Args) -> Result<(Value, String), String> {
             let seeds = seeds(a, &cfg)?;
             let out = PathBuf::from(a.get("out", "runs".to_string())?);
             let (dir, done) = runner::run_all(cfg, &out, &seeds, &options(a)?)?;
-            let v = summary(&dir, &done);
-            let text = format!("{} of {} seeds complete in {}", v["seeds_complete"], done.len(), dir.display());
-            Ok((v, text))
+            Ok(summary(&dir, &done))
         }
         "resume" => {
             let dir = a.path(1, "run folder")?;
             let done = runner::resume(&dir, &options(a)?)?;
-            let v = summary(&dir, &done);
-            let text = format!("{} of {} seeds complete in {}", v["seeds_complete"], done.len(), dir.display());
-            Ok((v, text))
+            Ok(summary(&dir, &done))
         }
         "label" => {
             let dir = a.path(1, "run folder")?;
@@ -519,11 +545,19 @@ fn command(a: &Args) -> Result<(Value, String), String> {
             let (_, m) = runner::load_run(&dir)?;
             let col = a.get("col", "learning_index_mean".to_string())?;
             let mut seeds = serde_json::Map::new();
+            let mut unread = Vec::new();
             for &seed in &m.seeds {
-                if let Ok(mut data) = store::read_cols(&runner::seed_dir(&dir, seed).join("generations.parquet"), &[col.as_str()]) {
-                    let v: Vec<Value> = data.remove(0).into_iter().map(|x| if x.is_nan() { Value::Null } else { json!(x) }).collect();
-                    seeds.insert(seed.to_string(), Value::Array(v));
+                match store::read_cols(&runner::seed_dir(&dir, seed).join("generations.parquet"), &[col.as_str()]) {
+                    Ok(mut data) => {
+                        let v: Vec<Value> = data.remove(0).into_iter().map(|x| if x.is_nan() { Value::Null } else { json!(x) }).collect();
+                        seeds.insert(seed.to_string(), Value::Array(v));
+                    }
+                    Err(why) => unread.push((None, dir.clone(), seed, why)),
                 }
+            }
+            if seeds.is_empty() {
+                // Not one log was read. A run that has only begun has none yet.
+                return Err(unread.into_iter().find(|u| store::log_fault(&runner::seed_dir(&u.1, u.2)).is_some()).map_or("this run has no logs yet".to_string(), |u| format!("no log of this run can be read. {}", u.3)));
             }
             if seeds.values().all(|v| v.as_array().is_some_and(Vec::is_empty)) {
                 return Err(format!("no column '{col}' in this run's logs"));
@@ -547,6 +581,7 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                 v["mean_last"] = Value::Object(means);
                 v["mean_last_over_seeds"] = json!(over);
             }
+            learners::say_unreadable(&mut v, &mut text, unread.into_iter().map(|u| (u.0, u.1, u.2)));
             Ok((v, text))
         }
         "report" if a.pos.get(1).is_some_and(|p| p.ends_with(".json")) => {
@@ -1195,6 +1230,7 @@ fn ok(b: bool) -> &'static str {
 /// the reply. A program that adds its own brain calls this after
 /// `em_engine::brain::register`.
 pub fn run() {
+    store::stop_on_panic();
     let a = Args::parse(std::env::args().skip(1));
     let json = a.has("json");
     if a.has("help") {

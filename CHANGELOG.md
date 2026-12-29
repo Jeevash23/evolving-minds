@@ -10,6 +10,8 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - `em resume` refuses a run folder that was copied or renamed. Before, it wrote into the folder with the original name and said it was done.
 - `em probe score --checkpoint` is honoured by the learning probe, with and without `--predators`. Before, it took the latest checkpoint whatever was asked for.
 - `em report` and `em learners` name each seed whose log cannot be read, and list it under `seeds_unreadable`. Before, the seed was left out without a word.
+- `em report --json` always answers in JSON. Before, some kinds of damage in a log ended the program with signal 6. The log has no checksums, so damage that only changes a number is still not seen.
+- `em series` names a seed whose log cannot be read. `em run`, `em resume` and `em sweep` name it too, and do not count a finished seed as complete when its log cannot be read.
 - A config is refused when a number in it is not finite, when a cost or a mutation size is below zero, when `probe.sample` is 0 with the learning probe on, or when its name cannot name a folder.
 - `em mcp` and the app start background jobs where systemd is installed but has no user session, as an ordinary process, and say so.
 
@@ -25,6 +27,8 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - The list of runs says which folder it shows. Folders of more runs, such as studies, are listed with the number of runs in them and open with a click, and the path above the list leads back up. A link to a folder that is not there, such as one on a drive that is not plugged in, says so.
 - The app shows what it has read as soon as it has it, and says what it is reading. Before, a finished run could say that it was starting. `em-view --sweep` refuses a name that is no sweep, and names those there are.
 - In an ecological world the instrument names the parent and the siblings of a creature. Before, it called every creature a founder.
+- Foraging says over which generations it is taken. The list of runs and the seeds of the Overview show the last generation, and the grid of a sweep the mean of the last five.
+- The Overview names a seed whose log cannot be read.
 - Food is drawn from the first tick of a life. Before, all of it grew in over the first eight ticks.
 - Nothing is cut off at 1440 pixels. The explanation of a sweep measure and the result of a comparison have lines of their own, long tooltips wrap, and the `em converge` command the grid asks for can be copied with a button.
 - The arrow keys move over the seeds of a run and the tiles of a sweep. Enter opens or chooses, and Space picks a tile for comparing. `?` shows its card in the instrument too.

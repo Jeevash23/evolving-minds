@@ -148,6 +148,7 @@ mod tests {
 }
 
 fn main() {
+    em_engine::store::stop_on_panic();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     if args.iter().any(|a| a == "--help" || a == "-h") {

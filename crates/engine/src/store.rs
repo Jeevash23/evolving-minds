@@ -643,9 +643,43 @@ pub fn read_genomes(path: &Path) -> Res<(usize, Vec<f32>)> {
 
 // ---- reading logs back ----
 
+thread_local! {
+    /// This thread is inside `guarded`.
+    static GUARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Read a Parquet file. The reader panics on some damaged files instead of
+/// giving an error, and here that becomes an error like any other.
+fn guarded<T>(path: &Path, read: impl FnOnce() -> Res<T>) -> Res<T> {
+    let before = GUARDED.replace(true);
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
+    GUARDED.set(before);
+    done.unwrap_or_else(|why| {
+        let why = why.downcast_ref::<String>().map(String::as_str).or(why.downcast_ref::<&str>().copied()).unwrap_or("no reason given");
+        err(path.display(), format!("the file is damaged ({why})"))
+    })
+}
+
+/// Make a panic end the program at once, on whichever thread it happens,
+/// except inside a reader that turns it into an error. For programs to call
+/// as they start.
+pub fn stop_on_panic() {
+    let say = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !GUARDED.get() {
+            say(info);
+            std::process::abort();
+        }
+    }));
+}
+
 /// Read the numeric columns of a Parquet file written by this module.
 /// Nulls come back as NaN. Text columns are skipped.
 pub fn read_table(path: &Path) -> Res<Vec<std::collections::BTreeMap<String, f64>>> {
+    guarded(path, || table(path))
+}
+
+fn table(path: &Path) -> Res<Vec<std::collections::BTreeMap<String, f64>>> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     use parquet::record::Field;
     let file = File::open(path).or_else(|e| err(path.display(), e))?;
@@ -678,6 +712,10 @@ pub fn log_fault(seed_dir: &Path) -> Option<String> {
 /// Read chosen numeric columns of a Parquet file as plain vectors, in the
 /// order asked for. Much lighter than `read_table` for big files.
 pub fn read_cols(path: &Path, names: &[&str]) -> Res<Vec<Vec<f64>>> {
+    guarded(path, || cols(path, names))
+}
+
+fn cols(path: &Path, names: &[&str]) -> Res<Vec<Vec<f64>>> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     use parquet::record::Field;
     let file = File::open(path).or_else(|e| err(path.display(), e))?;

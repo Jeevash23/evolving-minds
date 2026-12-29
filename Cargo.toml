@@ -25,7 +25,8 @@ parquet = { version = "55", default-features = false, features = ["snap"] }
 opt-level = 3
 debug = false
 codegen-units = 4
-panic = "abort"
+# A panic unwinds, so that the readers in store.rs can say that a damaged log
+# is damaged. Anywhere else it still ends the program (store::stop_on_panic).
 
 [profile.test]
 opt-level = 3

@@ -451,6 +451,8 @@ pub struct SeedData {
     pub series: Vec<Vec<f64>>,
     /// Generations that have a replay file.
     pub replays: Vec<u32>,
+    /// What is wrong with its log, if it cannot be read.
+    pub fault: Option<String>,
 }
 
 /// Above this many seeds a line for each says less than a band.
@@ -622,11 +624,6 @@ pub struct Shared {
     pub trash: Vec<(PathBuf, String, String)>,
 }
 
-pub fn unit_name(run_dir: &Path) -> String {
-    let name: String = run_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
-    format!("em-run-{name}")
-}
-
 fn stamp(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len() ^ m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64))
 }
@@ -764,12 +761,16 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
     let mut seeds = Vec::new();
     for &seed in &manifest.seeds {
         let sdir = runner::seed_dir(dir, seed);
-        let series = store::read_cols(&sdir.join("generations.parquet"), &names).unwrap_or_else(|_| vec![Vec::new(); names.len()]);
+        let (series, fault) = match store::read_cols(&sdir.join("generations.parquet"), &names) {
+            Ok(series) => (series, None),
+            // A seed with no log yet is waiting, which is no fault.
+            Err(_) => (vec![Vec::new(); names.len()], store::log_fault(&sdir)),
+        };
         let mut replays: Vec<u32> = std::fs::read_dir(sdir.join("replays"))
             .map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_prefix("gen-")?.strip_suffix(".emr")?.parse().ok()).collect())
             .unwrap_or_default();
         replays.sort_unstable();
-        seeds.push(SeedData { seed, series, replays });
+        seeds.push(SeedData { seed, series, replays, fault });
     }
     // The openness panel takes longer than all the rest, so it comes
     // after: see `add_openness`.
@@ -980,7 +981,7 @@ mod tests {
     /// quartiles, and a seed that did not measure a generation is left out.
     #[test]
     fn seeds_are_summed_up() {
-        let seed = |k: u32, v: Vec<f64>| SeedData { seed: k, series: vec![v], replays: Vec::new() };
+        let seed = |k: u32, v: Vec<f64>| SeedData { seed: k, series: vec![v], replays: Vec::new(), fault: None };
         let few = [seed(0, vec![1.0, 2.0]), seed(1, vec![3.0, f64::NAN]), seed(2, vec![8.0])];
         let (mean, none) = summary(&few, 1, 3);
         assert_eq!(mean[0][..2], [4.0, 2.0]);
