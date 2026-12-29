@@ -13,7 +13,7 @@ How an AI agent (or any script) drives Evolving Minds with no person at the scre
 
 ## The CLI: `target/release/em`
 
-Every command takes `--json` and then prints exactly one JSON document on stdout. Progress goes to stderr. `--quiet` silences it. On failure the JSON is `{"error": "..."}` and the exit code is 1.
+Every command takes `--json` and then prints exactly one JSON document on stdout. Progress goes to stderr. `--quiet` silences it. On failure the JSON is `{"error": "..."}` and the exit code is 1. An option the command does not have, or one with its value left out, is refused and nothing is run. `em --version` gives the version of the program and of the simulation.
 
 | Task | Command |
 | --- | --- |

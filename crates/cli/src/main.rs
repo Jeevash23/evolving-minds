@@ -168,28 +168,100 @@ Checks and speed
   em mcp               serve these commands to AI agents as MCP tools (stdin/stdout)
 
 Every command accepts --json (one JSON document on stdout) and --quiet.
+An option a command does not have is refused, and nothing is run.
+  em --version         the version of the program and of the simulation
 ";
 
 struct Args {
     pos: Vec<String>,
     opt: HashMap<String, String>,
+    /// An option that is followed by a value and was given none.
+    bare: Option<String>,
 }
 
+/// Options that stand alone. Every other option is followed by a value.
+const FLAGS: [&str; 14] = ["json", "quiet", "help", "version", "dry-run", "list", "bench", "home", "switch", "relive", "parts", "summary", "predators", "lived"];
+
+/// Options every command takes.
+const EVERY: &str = "json quiet help version";
+
+/// The options of each command, beside those every command takes. A study
+/// script may have to run again years later, so an option is never taken
+/// off a list.
+const OPTIONS: [(&str, &str); 28] = [
+    ("run", "seeds seed out threads stop-at backend"),
+    ("sweep", "seeds out threads stop-at backend dry-run"),
+    ("resume", "threads stop-at"),
+    ("status", ""),
+    ("config", ""),
+    ("report", "out"),
+    ("series", "col last"),
+    ("record", "seed checkpoint lesion weights-every out"),
+    ("figures", "verdict"),
+    ("probe calibrate", "agents out probe-version lived varied-age"),
+    ("probe train", "arch generations seed out probe combine fitness save probe-version lived varied-age"),
+    ("probe score", "seed checkpoint probe probe-version arch genomes lived varied-age age plasticity-off predators v1-bad v1-delay rounds"),
+    ("probe lesion", "seed out probe-version v1-bad v1-delay rounds"),
+    ("probe home", "seed bites checkpoint cue-reliability switch parts out verdict predators"),
+    ("learners", "home score threshold threads out at cue-reliability switch verdict predators"),
+    ("openness", "seed seeds window relive threads out"),
+    ("relive", "seed seeds threads out"),
+    ("converge", "checkpoint only from against shuffles summary threads out verdict predators"),
+    ("niches", "seed checkpoint lives lines threads out"),
+    ("fisher", ""),
+    ("rank", ""),
+    ("label", "name note pin"),
+    ("trash", "list empty out"),
+    ("restore", "out"),
+    ("selfcheck", "against out as"),
+    ("bench", "worlds ticks threads arch backend out"),
+    ("gpu", "bench arch creatures steps out"),
+    ("mcp", ""),
+];
+
 impl Args {
-    fn parse() -> Args {
-        let mut pos = Vec::new();
-        let mut opt = HashMap::new();
-        let mut it = std::env::args().skip(1).peekable();
+    fn parse(args: impl Iterator<Item = String>) -> Args {
+        let (mut pos, mut opt, mut bare) = (Vec::new(), HashMap::new(), None);
+        let mut it = args.peekable();
         while let Some(a) = it.next() {
-            if let Some(name) = a.strip_prefix("--") {
-                let flag = matches!(name, "json" | "quiet" | "help" | "dry-run" | "list" | "bench" | "home" | "switch" | "relive" | "parts" | "summary" | "predators" | "lived");
-                let value = if flag { "true".to_string() } else { it.next().unwrap_or_default() };
-                opt.insert(name.to_string(), value);
-            } else {
+            let Some(name) = a.strip_prefix("--") else {
                 pos.push(a);
-            }
+                continue;
+            };
+            let value = if FLAGS.contains(&name) {
+                "true".to_string()
+            } else {
+                // Another option in the place of the value means it was left
+                // out. A name or a note is free text and may begin as it likes.
+                match it.next_if(|v| !v.starts_with("--") || matches!(name, "name" | "note")) {
+                    Some(v) => v,
+                    None => {
+                        bare.get_or_insert(name.to_string());
+                        String::new()
+                    }
+                }
+            };
+            opt.insert(name.to_string(), value);
         }
-        Args { pos, opt }
+        Args { pos, opt, bare }
+    }
+    /// What is wrong with the options, if anything. A mistyped option must
+    /// be said before any work starts, because leaving it out can mean
+    /// running something else.
+    fn mistake(&self) -> Option<String> {
+        let word = |i: usize| self.pos.get(i).map(String::as_str).unwrap_or("");
+        let cmd = if word(0) == "probe" { format!("probe {}", word(1)) } else { word(0).to_string() };
+        // A command that does not exist is said by `command`.
+        let own = OPTIONS.iter().find(|o| o.0 == cmd)?.1;
+        let mut unknown: Vec<String> = self.opt.keys().filter(|k| !own.split(' ').chain(EVERY.split(' ')).any(|o| o == *k)).map(|k| format!("--{k}")).collect();
+        // One dash in place of two. A number below zero is not an option.
+        unknown.extend(self.pos.iter().filter(|p| p.starts_with('-') && p.chars().nth(1).is_some_and(|c| c.is_ascii_alphabetic())).cloned());
+        unknown.sort();
+        if let Some(u) = unknown.first() {
+            let takes: Vec<String> = own.split(' ').chain(EVERY.split(' ')).filter(|o| !o.is_empty()).map(|o| format!("--{o}")).collect();
+            return Some(format!("em {cmd} has no option '{u}'. It takes {}. See em --help", takes.join(", ")));
+        }
+        self.bare.as_ref().map(|b| format!("--{b} wants a value. See em --help"))
     }
     fn has(&self, k: &str) -> bool {
         self.opt.contains_key(k)
@@ -1023,7 +1095,7 @@ fn command(a: &Args) -> Result<(Value, String), String> {
             let target = a.path(1, "run folder or sweep manifest (runs/NAME.sweep.json)")?;
             let versions = match a.opt.get("score") {
                 None => Vec::new(),
-                Some(v) => v.split(',').map(|x| x.trim().parse::<u32>().map_err(|_| format!("--score: cannot read '{x}'"))).collect::<Result<Vec<_>, _>>()?,
+                Some(v) => v.split(',').map(|x| x.trim().parse::<u32>().ok().filter(|v| (1..=2).contains(v)).ok_or(format!("--score takes the probe versions 1 and 2, as in --score 1,2. Got '{x}'"))).collect::<Result<Vec<_>, _>>()?,
             };
             let at = a.opt.get("at").map(|s| learners::At::parse(s)).transpose()?.unwrap_or_default();
             let cue_reliability = a.opt.get("cue-reliability").map(|r| r.parse::<f64>().map_err(|_| format!("--cue-reliability: '{r}' is not a number"))).transpose()?;
@@ -1116,13 +1188,21 @@ fn ok(b: bool) -> &'static str {
 /// the reply. A program that adds its own brain calls this after
 /// `em_engine::brain::register`.
 pub fn run() {
-    let a = Args::parse();
+    let a = Args::parse(std::env::args().skip(1));
     let json = a.has("json");
     if a.has("help") {
         println!("{HELP}");
         return;
     }
-    match command(&a) {
+    if a.has("version") {
+        if json {
+            println!("{}", json!({ "version": env!("CARGO_PKG_VERSION"), "engine_version": ENGINE_VERSION }));
+        } else {
+            println!("em {} ({ENGINE_VERSION})", env!("CARGO_PKG_VERSION"));
+        }
+        return;
+    }
+    match a.mistake().map_or_else(|| command(&a), Err) {
         Ok((v, text)) => {
             if json {
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
@@ -1421,4 +1501,54 @@ fn learning_probe(a: &Args, cfg: &Config, run: &Run) -> Result<probe::Learning, 
         probe::Learning::V2(p) => p.rounds = a.get("rounds", p.rounds)?,
     }
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Args {
+        Args::parse(s.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn a_mistyped_option_is_refused_and_named() {
+        for ok in [
+            "run a.yaml --seeds 0..3 --stop-at 4 --out x --quiet --json",
+            "sweep s.yaml --dry-run",
+            "probe score runs/x --probe memory,side --checkpoint 0 --lived --json",
+            "rank -0.1,0.2 0.3,-0.4",
+            "converge --from a.json --summary",
+            "label runs/x --note --strange-but-a-note",
+            "trash --empty yes",
+        ] {
+            assert_eq!(args(ok).mistake(), None, "{ok}");
+        }
+        for (wrong, says) in [
+            ("run a.yaml --sedes 1", "'--sedes'"),
+            ("run a.yaml --dry-run", "'--dry-run'"),
+            ("run a.yaml -seeds 1", "'-seeds'"),
+            ("report runs/x --seed 9", "'--seed'"),
+            ("probe lesion runs/x --checkpoint 4", "em probe lesion has no option '--checkpoint'"),
+            ("run a.yaml --out", "--out wants a value"),
+            ("run a.yaml --out --json", "--out wants a value"),
+            ("sweep s.yaml --seeds --dry-run", "--seeds wants a value"),
+        ] {
+            let said = args(wrong).mistake().unwrap_or_else(|| panic!("'{wrong}' was accepted"));
+            assert!(said.contains(says), "{wrong}: {said}");
+        }
+    }
+
+    #[test]
+    fn every_option_the_help_names_is_on_a_list() {
+        let known: Vec<&str> = OPTIONS.iter().flat_map(|o| o.1.split(' ')).chain(EVERY.split(' ')).collect();
+        for word in HELP.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+            if let Some(name) = word.strip_prefix("--") {
+                assert!(known.contains(&name), "--{name} is in the help and on no list");
+            }
+        }
+        for flag in FLAGS {
+            assert!(known.contains(&flag), "--{flag} stands alone and is on no list");
+        }
+    }
 }
