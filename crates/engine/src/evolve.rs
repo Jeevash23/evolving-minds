@@ -595,10 +595,21 @@ impl Run {
     /// creatures die and are born.
     #[inline]
     pub fn settle(&mut self) {
+        self.settle_with(|_| ());
+    }
+
+    /// `settle`, with a look at the world after every creature has acted and
+    /// before the dead are replaced. A newborn that takes a slot starts the
+    /// counts of that slot again, so what the creature before it did in its
+    /// last tick can only be read here.
+    #[inline]
+    pub fn settle_with<T>(&mut self, look: impl FnOnce(&World) -> T) -> T {
         self.world.act_and_settle();
+        let seen = look(&self.world);
         if self.eco.is_some() {
             self.eco_tick();
         }
+        seen
     }
 
     fn lineage_row(&self, eco: &Eco, slot: usize, death_tick: i64, energy: i64) -> LineageRow {
@@ -1004,6 +1015,9 @@ impl Run {
         let n = if self.eco.is_some() { w.live.len().max(1) as f64 } else { self.n as f64 };
         let e_bite = micro(self.cfg.world.bite_energy);
         let e_bad = w.bad_bite();
+        // In ecological mode these leave out every bite of a creature that died
+        // and was replaced in the epoch. `w.eaten` holds them all, but the
+        // logs keep these sums so that their bytes do not change.
         let good: u64 = w.good_bites.iter().map(|&b| b as u64).sum();
         let bad: u64 = w.bad_bites.iter().map(|&b| b as u64).sum();
         let nan = f64::NAN;

@@ -264,10 +264,9 @@ pub fn record(dir: &Path, seed: u32, out: &Path, o: &RecordOpt) -> Result<(Value
         }
         a_units.f32s(&row)?;
 
-        run.settle();
-        // A slot that was refilled in this tick starts its counts again.
-        let w = &run.world;
-        let bites: Vec<u8> = before.iter().enumerate().flat_map(|(i, &(g, b))| [w.good_bites[i].saturating_sub(g) as u8, w.bad_bites[i].saturating_sub(b) as u8]).collect();
+        // The bites are read before the dead are replaced, or a creature that
+        // bites and is replaced in one tick would lose that bite.
+        let bites: Vec<u8> = run.settle_with(|w| before.iter().enumerate().flat_map(|(i, &(g, b))| [(w.good_bites[i] - g) as u8, (w.bad_bites[i] - b) as u8]).collect());
         a_bites.bytes(&bites)?;
         if let Some(eco) = &run.eco {
             for i in 0..n {
@@ -669,6 +668,55 @@ log: { checkpoint_every: 3, replay_every: 0 }
         assert!(!a.join("pred_alive.npy").exists());
         record(&dir, 0, &b, &opt).unwrap();
         assert!(files(&a) == files(&b), "two recordings of one epoch differ");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Every bite of an ecological epoch is in the recording, those of a
+    /// creature that bites, dies and is replaced within one tick included.
+    #[test]
+    fn a_bite_in_a_creatures_last_tick_is_recorded_when_its_slot_is_filled_again() {
+        let cfg = Config::from_yaml(
+            "
+name: record-last-bite-test
+mode: ecological
+world: { size: [32, 32], food_count: 500, regrow_ticks: 20, fixity: 1.0 }
+population: 48
+lifetime_ticks: 200
+generations: 9
+brain: { architecture: reflex }
+ecology: { reproduce_at: 40, child_energy: 20, max_age: 150 }
+log: { checkpoint_every: 3, replay_every: 0 }
+",
+        )
+        .unwrap();
+        let base: PathBuf = std::env::temp_dir().join(format!("em-record-last-bite-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = runner::run_all(cfg, &base.join("runs"), &[0], &Options { threads: 1, ..Default::default() }).unwrap().0;
+        let out = base.join("rec");
+        record(&dir, 0, &out, &RecordOpt { generation: Some(6), lesion: "none".into(), weights_every: 200 }).unwrap();
+        let (shape, bites) = npy(&out.join("bites.npy"));
+        let (ticks, n) = (shape[0], shape[1]);
+        let recorded = [0, 1].map(|k| bites.iter().skip(k).step_by(2).map(|&b| b as u64).sum::<u64>());
+
+        // The same epoch lived beside it. The world counts every bite, and
+        // the slots hold what is left of them when the dead are replaced.
+        let (mut run, _) = runner::at_checkpoint(&dir, 0, Some(6)).unwrap();
+        run.begin_generation();
+        let mut last = 0;
+        for t in 0..ticks {
+            let ids = run.eco.as_ref().unwrap().ids.clone();
+            let before = run.world.eaten;
+            let held: Vec<u32> = (0..n).map(|i| run.world.good_bites[i] + run.world.bad_bites[i]).collect();
+            run.think();
+            run.settle();
+            let taken: u64 = (0..2).map(|k| run.world.eaten[k] - before[k]).sum();
+            let kept: u64 = (0..n).filter(|&i| run.eco.as_ref().unwrap().ids[i] == ids[i]).map(|i| (run.world.good_bites[i] + run.world.bad_bites[i] - held[i]) as u64).sum();
+            last += taken - kept;
+            let row: u64 = bites[t * n * 2..(t + 1) * n * 2].iter().map(|&b| b as u64).sum();
+            assert_eq!(row, taken, "bites of tick {t}");
+        }
+        assert!(last > 0, "no creature bit in the tick it was replaced in, so the test shows nothing");
+        assert_eq!(recorded, run.world.eaten, "good and bad bites of the epoch");
         let _ = std::fs::remove_dir_all(&base);
     }
 

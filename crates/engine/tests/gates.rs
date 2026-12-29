@@ -322,6 +322,29 @@ fn bites_are_kept_by_tick_and_by_creature() {
     }
 }
 
+/// A creature that bites, dies and is replaced within one tick keeps that
+/// bite: the bites listed are all the bites the world counted.
+#[test]
+fn a_bite_in_a_creatures_last_tick_is_listed_when_its_slot_is_filled_again() {
+    let cfg = Config::from_yaml(
+        "
+name: last-bite-test
+mode: ecological
+world: { size: [32, 32], food_count: 500, regrow_ticks: 20, fixity: 1.0 }
+population: 48
+lifetime_ticks: 400
+generations: 1
+brain: { architecture: reflex }
+ecology: { reproduce_at: 40, child_energy: 20, max_age: 150 }
+",
+    )
+    .unwrap();
+    let mut s = Session::live(cfg, 0, None).unwrap();
+    s.seek(s.lifetime());
+    let listed = [true, false].map(|good| s.bites.iter().filter(|b| b.good == good).count() as u64);
+    assert_eq!(listed, s.run.world.eaten, "good and bad bites");
+}
+
 /// Known counts of bites and a change of the good food at tick 40.
 #[test]
 fn a_share_of_bites_starts_again_when_the_good_food_changes() {

@@ -15,8 +15,10 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - A config is refused when a number in it is not finite, when a cost or a mutation size is below zero, when `probe.sample` is 0 with the learning probe on, or when its name cannot name a folder.
 - `em mcp` and the app start background jobs where systemd is installed but has no user session, as an ordinary process, and say so.
 - The name of a background job ends in a tag of the whole path of its run. Before, it was the name of the folder only, so with two runs of the same name in different folders Stop could stop the wrong one.
+- `em record` holds every bite of an ecological run. Before, a creature that bit, died and was replaced within one tick lost that bite, about 1 in 5,000.
 
 **App.**
+- In an ecological run the instrument lists the last bite of a creature that is replaced in the same tick. Before, that bite was missing from its line.
 - The family tree of an ecological run is built from births, deaths and parents. Before, the app read the log as if it had generations, and drew a wrong tree with a wrong common ancestor. The common ancestor and the counts are checked against `em openness`.
 - The Lineage screen says so when a run was set to keep no full lineage. Before, it said that the file was still to come.
 - Once a population has one common ancestor, its family tree is coloured by the branches that parted next. Before, it was all one colour. No lineage is coloured near red any more, because red marks what is chosen.

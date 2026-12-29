@@ -212,6 +212,8 @@ A probe asks a question in an arena. The home test asks whether a population use
 
 **Logged every generation or epoch.** Each seed's `generations.parquet` has one row for each generation or epoch, with the population, survivors, mean and largest energy, foraging (net energy from food for each creature), good and bad bites, good bites early and late in life, energy gained and spent, the share of neurons and synapses in use at birth, every probe score the run asked for, catches by predators and how clumped the survivors are. Options add their own columns, such as the diet, the number of units of a brain that grows or crossings between regions. A run that does not ask for an option has none of its columns.
 
+In an ecological run the two bite columns count only the creatures that hold a slot at the end of the epoch, so the bites of those that died and were replaced are missing. Without a diet or a nest `foraging` is worked out from the same counts and is too low in the same way. Energy gained is complete, and `em record` holds every bite.
+
 **Learners.** A seed counts as a learner when the mean of its logged learning index over the last tenth of its probed generations is above 0.1. `em learners` counts learners in every cell of a sweep.
 
 **Lesions.** `em probe lesion` silences each group of units in turn and probes again, to find where an ability lives. `--plasticity-off` sets the learning rates to zero in the life before the trials or in the trials. A brain with no learning rates scores the same either way, to the bit.

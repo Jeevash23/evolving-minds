@@ -352,16 +352,13 @@ impl Session {
         // On a tick visited for the first time, who bites what is kept.
         let fresh = self.alive_hist.len() == self.tick() as usize + 1;
         let w = &self.run.world;
-        let before: Vec<(u32, u32)> = if fresh { w.good_bites.iter().copied().zip(w.bad_bites.iter().copied()).collect() } else { Vec::new() };
-        self.run.step();
+        let before: Vec<(i64, u32, u32)> = if fresh { (0..w.good_bites.len()).map(|i| (self.who(i), w.good_bites[i], w.bad_bites[i])).collect() } else { Vec::new() };
+        self.run.think();
+        // Looked at before the dead are replaced, or a creature that bites
+        // and is replaced in one tick would lose that bite.
+        let taken: Vec<(i64, bool)> = self.run.settle_with(|w| before.iter().enumerate().filter(|&(i, &(_, g, b))| w.good_bites[i] > g || w.bad_bites[i] > b).map(|(i, &(who, g, _))| (who, w.good_bites[i] > g)).collect());
         let t = self.tick();
-        for (i, (good, bad)) in before.into_iter().enumerate() {
-            // A slot that was filled again in this tick starts from nought.
-            let (g, b) = (self.run.world.good_bites[i], self.run.world.bad_bites[i]);
-            if g > good || b > bad {
-                self.bites.push(Bite { tick: t, who: self.who(i), good: g > good });
-            }
-        }
+        self.bites.extend(taken.into_iter().map(|(who, good)| Bite { tick: t, who, good }));
         if self.interventions.is_empty() && self.diverged.is_none() {
             if let Some(&d) = self.digests.get(t as usize - 1) {
                 if d != self.run.world.digest() {
