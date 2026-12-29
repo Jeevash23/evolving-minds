@@ -110,7 +110,7 @@ A graphics driver is free to fuse or reorder float operations, so GPU results ar
 | gpu | `wgpu`, `pollster`, `bytemuck` |
 | viewer | `miniquad`, `fontdue`, `font8x8`, `png` |
 
-There is no `rand`, `rayon` or `clap`. Arguments are parsed by hand. The Parquet writer is pure Rust with fixed settings, so it gives the same bytes every time and builds quickly. A recording is written as `.npy`, a short header and raw little-endian values, so the engine writes it with no new dependency and any language reads it.
+There is no `rand`, `rayon` or `clap`. Arguments are parsed by hand. The Parquet writer is pure Rust with fixed settings, so it gives the same bytes every time and builds quickly. It stays at version 55, because version 60 writes different bytes and the check against the sim-2 reference fails with it. A recording is written as `.npy`, a short header and raw little-endian values, so the engine writes it with no new dependency and any language reads it.
 
 The app draws with miniquad on the GPU through OpenGL. The same draw list is rasterised on the CPU for `--screenshot`, so a screenshot needs no display and matches the window.
 
