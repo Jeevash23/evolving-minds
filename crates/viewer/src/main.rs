@@ -8,6 +8,7 @@ mod figure;
 mod gpu;
 mod shell;
 mod theme;
+mod tree;
 
 use em_engine::Config;
 use shell::{Screen, Shell};

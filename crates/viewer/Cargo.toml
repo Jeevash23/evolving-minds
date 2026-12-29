@@ -21,3 +21,7 @@ miniquad = "0.4"
 fontdue = "0.9"
 font8x8 = "0.3"
 png = "0.18"
+
+[dev-dependencies]
+# The family tree is checked against em openness.
+em-cli = { path = "../cli" }

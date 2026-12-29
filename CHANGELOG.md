@@ -13,6 +13,9 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - A config is refused when a number in it is not finite, when a cost or a mutation size is below zero, when `probe.sample` is 0 with the learning probe on, or when its name cannot name a folder.
 - `em mcp` and the app start background jobs where systemd is installed but has no user session, as an ordinary process, and say so.
 
+**App.**
+- The family tree of an ecological run is built from births, deaths and parents. Before, the app read the log as if it had generations, and drew a wrong tree with a wrong common ancestor. The common ancestor and the counts are checked against `em openness`.
+
 ## 0.1.0, 19 December 2026
 
 The first public release. The engine writes simulation version `sim-18` and reads runs of every version from `sim-2` on.

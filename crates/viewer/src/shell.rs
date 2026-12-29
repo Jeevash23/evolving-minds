@@ -14,9 +14,10 @@
 //! (hover, selection, navigation, new values) ease instead of jumping.
 
 use crate::app::{App, Key, Rect};
-use crate::data::{self, ConfigInfo, Label, RunData, RunInfo, Shared, Tree, SERIES};
+use crate::data::{self, ConfigInfo, Label, RunData, RunInfo, Shared, SERIES};
 use crate::draw::{alpha, id, mix, rgb, Canvas, Color, Font};
 use crate::theme::{self, Theme, DARK, LIGHT};
+use crate::tree::{Tree, TRUNK};
 use em_engine::runner;
 use em_engine::session::Session;
 use std::path::{Path, PathBuf};
@@ -902,69 +903,82 @@ impl Shell {
         Ok(format!("Started in the background. It keeps going if this window is closed{how}"))
     }
 
-    /// Generation under the mouse on the run or lineage screen.
+    /// Generation under the mouse on the Overview. Every plot has its own
+    /// generation axis.
     fn hover_gen(&self, generations: usize) -> Option<usize> {
         let (mx, my) = (self.mouse.0 - self.side, self.mouse.1);
-        let first = if self.screen == Screen::Lineage { self.tree_first() } else { 0 };
-        let last = generations.max(2) - 1;
-        // On the Overview every plot has its own generation axis.
-        let span = if self.screen == Screen::Run { *self.plots.iter().find(|p| p.has(mx, my))? } else { self.span };
-        span.has(mx, my).then(|| first + (((mx - span.x) / span.w) * (last.max(first + 1) - first) as f32).round() as usize)
+        let span = *self.plots.iter().find(|p| p.has(mx, my))?;
+        Some((((mx - span.x) / span.w) * (generations.max(2) - 1) as f32).round() as usize)
     }
 
-    /// The lineage screen starts a little before the common ancestor,
-    /// because everything earlier is a single line.
-    fn tree_first(&self) -> usize {
-        self.tree.as_ref().and_then(|t| t.common_ancestor.map(|g| (g as usize).saturating_sub((t.generations / 12).max(2)))).unwrap_or(0)
+    /// Generation or epoch under the mouse on the lineage screen.
+    fn hover_step(&self, tree: &Tree) -> Option<usize> {
+        let (mx, my) = (self.mouse.0 - self.side, self.mouse.1);
+        if !self.span.has(mx, my) {
+            return None;
+        }
+        let (first, last) = Self::tree_span(tree);
+        let at = first + (mx - self.span.x) / self.span.w * (last - first);
+        // An epoch is a stretch of the axis, a generation a point on it.
+        let step = if tree.eco { at.floor() } else { at.round() };
+        Some((step.max(0.0) as usize).min(tree.generations.saturating_sub(1)))
+    }
+
+    /// The part of the axis the lineage screen shows. It starts a little
+    /// before the common ancestor, because everything earlier is a single
+    /// line.
+    fn tree_span(tree: &Tree) -> (f32, f32) {
+        let first = tree.common_ancestor.map_or(0.0, |a| (a.at.floor() - (tree.generations as f32 / 12.0).floor().max(2.0)).max(0.0));
+        (first, tree.end().max(first + 1.0))
     }
 
     fn open_nearest(&mut self) -> Result<String, String> {
         let run = self.run.clone().ok_or("the run is still loading")?;
-        let gens = if self.screen == Screen::Lineage { self.tree.as_ref().map_or(run.generations, |t| t.generations) } else { run.generations };
-        let g = self.hover_gen(gens).ok_or("point at a generation")? as i64;
+        let tree = if self.screen == Screen::Lineage { self.tree.clone() } else { None };
+        let g = match &tree {
+            Some(t) => self.hover_step(t),
+            None => self.hover_gen(run.generations),
+        }
+        .ok_or("point at a generation")? as i64;
         let seed = self.tree_seed().and_then(|s| run.seeds.iter().find(|d| d.seed == s && !d.replays.is_empty())).or_else(|| run.seeds.iter().find(|d| !d.replays.is_empty())).ok_or("this run has no replays (log.replay_every is 0)")?;
-        let nearest = *seed.replays.iter().min_by_key(|&&r| (r as i64 - g).abs()).unwrap();
+        let step = if self.info().is_some_and(|i| i.eco) { "epoch" } else { "generation" };
         // A creature picked in the lineage tree: open the nearest replay
         // and select the member of its line that lived in that generation.
-        let picked = if self.screen == Screen::Lineage { self.tree.clone().zip(self.tree_pick) } else { None };
-        if let Some((tree, pick)) = picked {
+        if let Some((tree, pick)) = tree.as_ref().zip(self.tree_pick) {
             let node = &tree.nodes[pick];
-            let near = *seed.replays.iter().min_by_key(|&&r| (r as i64 - node.gen as i64).abs()).unwrap();
+            // How far a moment lies from the part of its life picked here.
+            let gap = |at: f32| (node.from - at).max(at - node.at).max(0.0);
+            let near = *seed.replays.iter().min_by(|&&a, &&b| gap(a as f32).total_cmp(&gap(b as f32)).then((a as i64 - g).abs().cmp(&(b as i64 - g).abs()))).unwrap();
+            let at = near as f32;
+            let lived = |n: &crate::tree::TreeNode| if tree.eco { n.from <= at && at < n.at } else { n.at == at };
             // Its ancestor in that generation, or else one of its descendants.
-            let ancestor_at = |mut at: usize, gen: u32| loop {
-                let n = &tree.nodes[at];
-                if n.gen == gen {
-                    return Some(at);
+            let up = |mut k: usize, stop: &dyn Fn(usize) -> bool| loop {
+                if stop(k) {
+                    return Some(k);
                 }
-                if n.gen < gen || n.parent < 0 {
+                if tree.nodes[k].parent < 0 {
                     return None;
                 }
-                at = n.parent as usize;
+                k = tree.nodes[k].parent as usize;
             };
-            let member = if near <= node.gen {
-                ancestor_at(pick, near)
-            } else {
-                (0..tree.nodes.len()).filter(|&i| tree.nodes[i].gen == near).find(|&i| ancestor_at(i, node.gen) == Some(pick))
-            };
+            let member = up(pick, &|k| lived(&tree.nodes[k])).or_else(|| (0..tree.nodes.len()).filter(|&i| lived(&tree.nodes[i])).find(|&i| up(i, &|k| k == pick).is_some()));
+            let (from, id) = (node.from, node.id);
             self.open_replay(&em_engine::store::replay_path(&runner::seed_dir(&run.dir, seed.seed), near))?;
-            return Ok(match (member, self.app.as_mut()) {
-                (Some(m), Some(app)) => {
-                    let slot = tree.nodes[m].slot;
-                    let _ = app.command(&format!("select {slot}"));
-                    let _ = app.command("view follow");
-                    if near == node.gen {
-                        format!("Generation {near}, slot {slot}: the creature you picked")
-                    } else if near < node.gen {
-                        format!("Generation {near}, slot {slot}: the ancestor of the creature you picked, in the nearest replay")
-                    } else {
-                        format!("Generation {near}, slot {slot}: a descendant of the creature you picked, in the nearest replay")
-                    }
-                }
-                _ => format!("Generation {near}: the nearest replay. This line has no member there"),
+            let app = self.app.as_mut().unwrap();
+            let slot = member.and_then(|m| match &app.s.run.eco {
+                // Slots are filled again in an ecological run, so look the creature up.
+                Some(eco) => eco.ids.iter().position(|&i| i == tree.nodes[m].id),
+                None => Some(tree.nodes[m].slot as usize),
             });
+            let Some((slot, m)) = slot.zip(member) else { return Ok(format!("The replay of {step} {near}, the nearest one. This line has no member there")) };
+            let _ = app.command(&format!("select {slot}"));
+            let _ = app.command("view follow");
+            let who = if tree.nodes[m].id == id { "the creature you picked" } else if at < from { "the ancestor of the creature you picked, in the nearest replay" } else { "a descendant of the creature you picked, in the nearest replay" };
+            return Ok(format!("The replay of {step} {near}, slot {slot}: {who}"));
         }
+        let nearest = *seed.replays.iter().min_by_key(|&&r| (r as i64 - g).abs()).unwrap();
         self.open_replay(&em_engine::store::replay_path(&runner::seed_dir(&run.dir, seed.seed), nearest))?;
-        Ok(format!("Seed {}, generation {nearest}: the replay nearest to generation {g}", seed.seed))
+        Ok(format!("Seed {}, {step} {nearest}: the replay nearest to {step} {g}", seed.seed))
     }
 
     // ---- input ----
@@ -2513,63 +2527,96 @@ impl Shell {
             self.blank(c, area, "No lineage to show", e);
             return;
         }
-        let last = tree.generations - 1;
-        let founders = tree.count[0];
-        let first = self.tree_first();
+        let last = tree.generations.saturating_sub(1);
+        let (first, end) = Self::tree_span(&tree);
+        let step = if tree.eco { "epoch" } else { "generation" };
+        let who = if tree.eco { format!("The {} creatures alive at the end of epoch {last}", tree.population) } else { format!("The {} creatures of generation {last}", tree.population) };
         let line = match tree.common_ancestor {
-            Some(g) => format!("The {} creatures of generation {last} all descend from one creature of generation {g}. {founders} founder{} of generation 0 still {} descendants.", tree.population, if founders == 1 { "" } else { "s" }, if founders == 1 { "has" } else { "have" }),
-            None => format!("The {} creatures of generation {last} descend from {founders} separate founders. There is no single common ancestor yet.", tree.population),
+            Some(a) if tree.eco => format!("{who} all descend from creature {}, born at tick {} in epoch {}.", a.id, a.tick, a.at.floor()),
+            Some(a) => format!("{who} all descend from one creature of generation {}.", a.at),
+            None => format!("{who} descend from {} separate founders. There is no common ancestor yet.", tree.founders),
         };
-        let note = format!("Each line joins a parent to a child. Only creatures with descendants in the last generation are drawn.{}", if first > 0 { format!(" Shown from generation {first}. Before the common ancestor there is a single line.") } else { " Colour marks the founder.".to_string() });
+        let mut note = if tree.eco { "A line is a creature from its birth on. It forks where the line of a child parts from it. Only lines that reach the end are drawn.".to_string() } else { "Each line joins a parent to a child. Only creatures with descendants in the last generation are drawn.".to_string() };
+        if first > 0.0 {
+            note += &format!(" Before {step} {first} there is a single line.");
+        }
+        match tree.branches {
+            Some((n, by)) => note += &format!(" Colours tell apart the {n} lines there were by {step} {}.", by.ceil()),
+            None if tree.common_ancestor.is_none() => note += " Colour marks the founder.",
+            None => {}
+        }
         let full = w - 2.0 * PAD;
-        c.card(PAD, top, full, 66.0, RADIUS);
-        c.label(PAD + 18.0, top + 13.0, &c.fit(&line, Font::Ui, full - 36.0), Font::Ui, t.text);
-        c.label(PAD + 18.0, top + 36.0, &c.fit(&note, Font::UiSmall, full - 36.0), Font::UiSmall, t.text3);
+        let (said, more) = (wrap(c, &line, Font::Ui, full), wrap(c, &note, Font::UiSmall, full));
+        let mut y = top;
+        for l in &said {
+            c.label(PAD, y, l, Font::Ui, t.text);
+            y += 20.0;
+        }
+        for l in &more {
+            c.label(PAD, y, l, Font::UiSmall, t.text3);
+            y += 17.0;
+        }
 
         let lane = 96.0;
-        let ty = top + 66.0 + GAP;
-        let th = h - ty - lane - GAP - 20.0;
+        let ty = y + 10.0;
+        let th = (h - ty - lane - GAP - 20.0).max(80.0);
         c.card(PAD, ty, full, th, RADIUS);
         let r = Rect { x: PAD + 16.0, y: ty + 14.0, w: full - 32.0, h: th - 28.0 };
         let ly = ty + th + GAP;
         c.card(PAD, ly, full, lane, RADIUS);
         self.span = Rect { x: r.x, y: ty, w: r.w, h: th + GAP + lane };
-        let gx = |g: f32| r.x + r.w * (g - first as f32) / (last.max(first + 1) - first) as f32;
+        let gx = |g: f32| r.x + r.w * ((g - first) / (end - first)).max(0.0);
         let gy = |y: f32| r.y + r.h * y / tree.population as f32;
+        // The strokes that make up one node: from its parent to it.
+        let strokes = |i: usize| -> [((f32, f32), (f32, f32)); 2] {
+            let n = &tree.nodes[i];
+            let p = (n.parent >= 0).then(|| &tree.nodes[n.parent as usize]);
+            let here = (gx(n.at), gy(n.y));
+            if tree.eco {
+                let fork = (gx(n.from), gy(n.y));
+                [((fork.0, gy(p.map_or(n.y, |p| p.y))), fork), (fork, here)]
+            } else {
+                let from = p.map_or(here, |p| (gx(p.at), gy(p.y)));
+                [(from, here), (here, here)]
+            }
+        };
         // Thin the drawing when there are far more branches than pixels.
         let dense = tree.nodes.len() > 60_000;
-        for n in &tree.nodes {
-            if n.parent < 0 || (n.gen as usize) <= first {
+        for (i, n) in tree.nodes.iter().enumerate() {
+            if n.at <= first {
                 continue;
             }
-            let p = &tree.nodes[n.parent as usize];
-            if dense && (n.y - p.y).abs() < 0.01 && n.gen % 2 == 1 {
+            if dense && !tree.eco && n.parent >= 0 && (n.y - tree.nodes[n.parent as usize].y).abs() < 0.01 && n.at as u32 % 2 == 1 {
                 continue;
             }
-            c.line((gx(p.gen as f32), gy(p.y)), (gx(n.gen as f32), gy(n.y)), 1.0, alpha(t.lineage(n.root), 0.85));
+            let col = if n.clan == TRUNK { t.text2 } else { alpha(t.lineage(n.clan), 0.85) };
+            for (a, b) in strokes(i) {
+                c.line(a, b, 1.0, col);
+            }
         }
         // How many ancestors of the last generation lived in each generation.
-        c.label(PAD + 16.0, ly + 10.0, "Ancestors", Font::UiBold, t.text);
-        let e = PAD + 16.0 + c.measure("Ancestors", Font::UiBold) + 10.0;
-        c.label(e, ly + 10.0, "of the last generation, alive in each generation", Font::UiSmall, t.text3);
+        let e = c.label(PAD + 16.0, ly + 10.0, "Ancestors", Font::UiBold, t.text) + 10.0;
+        let about = if tree.eco { "of the last population, alive at the end of each epoch" } else { "of the last generation, alive in each generation" };
+        c.label(e, ly + 10.0, &c.fit(about, Font::UiSmall, PAD + full - 210.0 - e), Font::UiSmall, t.text3);
         let (cy0, ch0) = (ly + 34.0, lane - 62.0);
-        let top_count = tree.population as f32;
-        let step = ((tree.count.len() as f32 / (r.w / 2.0)).ceil() as usize).max(1);
-        let pt = |g: usize| (gx(g as f32), cy0 + ch0 - ch0 * tree.count[g] as f32 / top_count);
+        let pt = |g: usize| (gx(tree.count_at(g)), cy0 + ch0 - ch0 * tree.count[g] as f32 / tree.population as f32);
         c.rect(r.x, cy0 + ch0, r.w, 1.0, t.border);
-        let mut g = first + step;
-        while g < tree.count.len() {
-            c.line(pt(g - step), pt(g), 1.6, t.text);
-            g += step;
+        let skip = ((tree.count.len() as f32 / (r.w / 2.0)).ceil() as usize).max(1);
+        let shown: Vec<usize> = (0..tree.count.len()).filter(|&g| tree.count_at(g) >= first && (g % skip == 0 || g == last)).collect();
+        for pair in shown.windows(2) {
+            c.line(pt(pair[0]), pt(pair[1]), 1.6, t.text);
         }
-        if let Some(g) = tree.common_ancestor {
-            c.rect(gx(g as f32), r.y, 1.0, r.h, t.text);
-            c.label(gx(g as f32) + 8.0, r.y + 6.0, "COMMON ANCESTOR", Font::MonoSmall, t.text);
+        if let Some(a) = tree.common_ancestor {
+            c.rect(gx(a.at), r.y, 1.0, r.h, t.text);
+            // On the side where there is room for the words.
+            let (x, words) = (gx(a.at), "COMMON ANCESTOR");
+            let left = x + 16.0 + c.measure(words, Font::MonoSmall) > r.x + r.w;
+            c.label(if left { x - 8.0 - c.measure(words, Font::MonoSmall) } else { x + 8.0 }, r.y + 6.0, words, Font::MonoSmall, t.text);
         }
         let ay = cy0 + ch0 + 2.0;
-        let every = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0].into_iter().find(|e| (tree.generations - first) as f32 / e <= 14.0).unwrap_or(1000.0);
-        let mut g = (first as f32 / every).ceil() * every;
-        while g <= last as f32 {
+        let every = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0].into_iter().find(|e| (end - first) / e <= (r.w / 70.0).clamp(4.0, 14.0)).unwrap_or(1000.0);
+        let mut g = (first / every).ceil() * every;
+        while g <= end {
             c.rect(gx(g), ay, 1.0, 4.0, t.border_strong);
             c.label_mid(gx(g), ay + 6.0, &format!("{g:.0}"), Font::MonoSmall, t.text3);
             g += every;
@@ -2579,31 +2626,38 @@ impl Shell {
         let (mx, my) = (self.mouse.0 - self.side, self.mouse.1 - c.oy);
         self.tree_pick = None;
         if r.has(mx, my) {
-            let near = tree.nodes.iter().enumerate().filter(|(_, n)| n.gen as usize >= first).map(|(i, n)| ((gx(n.gen as f32) - mx).powi(2) + (gy(n.y) - my).powi(2), i)).min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((d2, i)) = near.filter(|n| n.0 < 14.0 * 14.0) {
-                let _ = d2;
+            // Nearest by its point, or in an ecological run by its stretch of life.
+            let away = |n: &crate::tree::TreeNode| (gx(n.from) - mx).max(mx - gx(n.at)).max(0.0).powi(2) + (gy(n.y) - my).powi(2);
+            let near = tree.nodes.iter().enumerate().filter(|(_, n)| n.at >= first).map(|(i, n)| (away(n), i)).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, i)) = near.filter(|n| n.0 < 14.0 * 14.0) {
                 self.tree_pick = Some(i);
                 let mut at = i;
-                while tree.nodes[at].parent >= 0 && tree.nodes[at].gen as usize > first {
-                    let p = tree.nodes[at].parent as usize;
-                    c.line((gx(tree.nodes[p].gen as f32), gy(tree.nodes[p].y)), (gx(tree.nodes[at].gen as f32), gy(tree.nodes[at].y)), 2.2, t.mark);
-                    at = p;
+                loop {
+                    for (a, b) in strokes(at) {
+                        c.line(a, b, 2.2, t.mark);
+                    }
+                    if tree.nodes[at].parent < 0 || tree.nodes[at].from <= first {
+                        break;
+                    }
+                    at = tree.nodes[at].parent as usize;
                 }
                 let n = &tree.nodes[i];
-                c.disc(gx(n.gen as f32), gy(n.y), 4.5, t.mark);
-                c.ring(gx(n.gen as f32), gy(n.y), 7.5, 1.4, alpha(t.mark, 0.5));
-                self.hint(id("tree", n.gen as u64 * 100_000 + n.slot as u64), &format!("Generation {}, slot {}. Click to open this lineage in the instrument", n.gen, n.slot));
+                c.disc(gx(n.at), gy(n.y), 4.5, t.mark);
+                c.ring(gx(n.at), gy(n.y), 7.5, 1.4, alpha(t.mark, 0.5));
+                let who = if tree.eco { format!("Creature {}", n.id) } else { format!("Generation {}, slot {}", n.at, n.slot) };
+                self.hint(id("tree", i as u64 + 1), &format!("{who}. Click to open this lineage in the instrument"));
             }
         }
-        if let Some(g) = self.hover_gen(tree.generations) {
-            let g = g.min(last);
-            let x = c.ease(id("cross", 1), gx(g as f32), 0.07);
+        if let Some(g) = self.hover_step(&tree) {
+            let x = c.ease(id("cross", 1), if tree.eco { mx } else { gx(g as f32) }, 0.07);
             c.rect(x, r.y, 1.0, r.h, alpha(t.mark, 0.8));
             c.rect(x, cy0, 1.0, ch0, alpha(t.mark, 0.8));
-            c.text_right(PAD + full - 16.0, ly + 10.0, &format!("generation {g}   {} ancestors", tree.count[g]), t.mark);
+            c.text_right(PAD + full - 16.0, ly + 10.0, &format!("{step} {g}   {} {}", tree.count[g], if tree.count[g] == 1 { "ancestor" } else { "ancestors" }), t.mark);
             if self.tree_pick.is_none() {
                 self.hint(id("tree", 0), "Click to open the nearest replay");
             }
+        } else {
+            c.label_right(PAD + full - 16.0, ly + 10.0, &format!("{} at the end, axis in {step}s", tree.population), Font::UiSmall, t.text3);
         }
         self.hits.push((self.span, Click::TreeAt));
     }

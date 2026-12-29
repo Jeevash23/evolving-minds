@@ -1,6 +1,7 @@
 //! What the app shows about runs on disk. Everything here is read by a
 //! background thread, so the window never waits for a file.
 
+use crate::tree::{self, Tree};
 use em_engine::runner::{self, Status};
 use em_engine::{store, Config};
 use std::path::{Path, PathBuf};
@@ -348,31 +349,6 @@ pub struct RunData {
     pub openness_note: Option<String>,
 }
 
-pub struct TreeNode {
-    pub gen: u32,
-    /// The creature's slot in its generation.
-    pub slot: u32,
-    pub y: f32,
-    pub parent: i32,
-    pub root: u32,
-}
-
-/// The ancestry of the last logged generation: every creature that still
-/// has descendants there, linked to its parent.
-pub struct Tree {
-    pub dir: PathBuf,
-    pub seed: u32,
-    stamp: u64,
-    pub population: usize,
-    pub generations: usize,
-    pub nodes: Vec<TreeNode>,
-    /// Ancestors of the last generation alive in each generation.
-    pub count: Vec<u32>,
-    /// Latest generation in which a single creature is the ancestor of all.
-    pub common_ancestor: Option<u32>,
-    pub error: Option<String>,
-}
-
 /// One cell of a sweep, with what each of its seeds logged about itself.
 pub struct SweepCell {
     /// The cell's run folder. It may not be on disk yet.
@@ -620,88 +596,6 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
     Some(RunData { dir: dir.to_path_buf(), stamp, yaml: cfg.to_yaml(), seeds, shown, mean, generations, window, openness_note })
 }
 
-fn load_tree(dir: &Path, seed: u32, stamp: u64) -> Tree {
-    let mut t = Tree { dir: dir.to_path_buf(), seed, stamp, population: 0, generations: 0, nodes: Vec::new(), count: Vec::new(), common_ancestor: None, error: None };
-    let path = runner::seed_dir(dir, seed).join("lineage.parquet");
-    let cols = match store::read_cols(&path, &["parent_id", "generation"]) {
-        Ok(c) if !c[0].is_empty() => c,
-        Ok(_) => {
-            t.error = Some("lineage.parquet is empty".into());
-            return t;
-        }
-        Err(_) => {
-            t.error = Some("no lineage.parquet yet for this seed. It is written at each checkpoint".into());
-            return t;
-        }
-    };
-    let n = cols[1].iter().take_while(|&&g| g == 0.0).count();
-    let gens = cols[0].len() / n.max(1);
-    if n == 0 || gens == 0 {
-        t.error = Some("lineage.parquet has no whole generation".into());
-        return t;
-    }
-    // Parent slot of each creature, by generation.
-    let parent = |g: usize, i: usize| (cols[0][g * n + i] - ((g as f64 - 1.0) * n as f64)) as usize;
-    let last = gens - 1;
-    let mut has = vec![false; gens * n];
-    has[last * n..].fill(true);
-    for g in (1..gens).rev() {
-        for i in 0..n {
-            if has[g * n + i] {
-                has[(g - 1) * n + parent(g, i).min(n - 1)] = true;
-            }
-        }
-    }
-    let mut index = vec![-1i32; gens * n];
-    let mut children: Vec<Vec<u32>> = Vec::new();
-    for g in 0..gens {
-        let mut c = 0;
-        for i in 0..n {
-            if has[g * n + i] {
-                index[g * n + i] = t.nodes.len() as i32;
-                let p = if g == 0 { -1 } else { index[(g - 1) * n + parent(g, i).min(n - 1)] };
-                t.nodes.push(TreeNode { gen: g as u32, slot: i as u32, y: 0.0, parent: p, root: 0 });
-                children.push(Vec::new());
-                if p >= 0 {
-                    children[p as usize].push(t.nodes.len() as u32 - 1);
-                }
-                c += 1;
-            }
-        }
-        t.count.push(c);
-    }
-    t.common_ancestor = t.count.iter().rposition(|&c| c == 1).map(|g| g as u32);
-    // Depth-first from the founders: leaves get consecutive rows, and a
-    // parent sits at the mean of its children, so branches never cross.
-    let mut leaf = 0.0f32;
-    for i in 0..n {
-        let r = index[i];
-        if r < 0 {
-            continue;
-        }
-        let mut stack: Vec<(usize, usize)> = vec![(r as usize, 0)];
-        while let Some(&mut (node, ref mut next)) = stack.last_mut() {
-            t.nodes[node].root = i as u32;
-            if *next < children[node].len() {
-                let child = children[node][*next] as usize;
-                *next += 1;
-                stack.push((child, 0));
-            } else {
-                t.nodes[node].y = if children[node].is_empty() {
-                    leaf += 1.0;
-                    leaf - 0.5
-                } else {
-                    children[node].iter().map(|&c| t.nodes[c as usize].y).sum::<f32>() / children[node].len() as f32
-                };
-                stack.pop();
-            }
-        }
-    }
-    t.population = n;
-    t.generations = gens;
-    t
-}
-
 /// One pass of the background reader.
 pub fn refresh(root: &Path, shared: &Mutex<Shared>) {
     let runs = scan_runs(root);
@@ -720,8 +614,10 @@ pub fn refresh(root: &Path, shared: &Mutex<Shared>) {
         (have_run != Some((dir.clone(), st))).then(|| load_run(&dir, st)).flatten()
     });
     let tree = want_tree.and_then(|(dir, seed)| {
-        let st = stamp(&runner::seed_dir(&dir, seed).join("lineage.parquet"));
-        (have_tree != Some((dir.clone(), seed, st))).then(|| load_tree(&dir, seed, st))
+        // An unfinished ecological run has its living in its last checkpoint.
+        let sdir = runner::seed_dir(&dir, seed);
+        let st = stamp(&sdir.join("lineage.parquet")).wrapping_mul(31).wrapping_add(stamp(&sdir.join("checkpoints")));
+        (have_tree != Some((dir.clone(), seed, st))).then(|| tree::load(&dir, seed, st))
     });
     let mut s = shared.lock().unwrap();
     s.runs = runs;

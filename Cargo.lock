@@ -335,6 +335,7 @@ dependencies = [
 name = "em-viewer"
 version = "0.1.0"
 dependencies = [
+ "em-cli",
  "em-engine",
  "font8x8",
  "fontdue",
