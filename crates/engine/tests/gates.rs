@@ -339,6 +339,39 @@ fn a_share_of_bites_starts_again_when_the_good_food_changes() {
     assert_eq!(s.good_share(50, 20, &[]), Some(0.5), "without the change the window would mix them");
 }
 
+/// The instrument lives a life to its end, goes back and shows it again. What
+/// it shows then is the same life, tick by tick, also with predators that
+/// have brains, which hold a state of their own.
+#[test]
+fn a_life_shown_again_is_the_same_life() {
+    let mut hunted = small("recurrent");
+    hunted.body.social_vision = true;
+    hunted.predators.count = 4;
+    hunted.predators.evolved = true;
+    let mut both = eco();
+    both.brain.architecture = "recurrent".into();
+    both.body.social_vision = true;
+    (both.predators.count, both.predators.evolved) = (4, true);
+    let mut living = living_predators();
+    living.predators.living.as_mut().unwrap().architecture = "recurrent".into();
+    for (name, cfg) in [("plain", small("insect")), ("hunted", hunted), ("both", both), ("living", living)] {
+        cfg.validate().unwrap();
+        let mut s = Session::live(cfg, 2, None).unwrap();
+        let world = |s: &Session| (s.run.world.digest(), s.run.world.eaten, s.run.world.live.len(), s.run.pred_states.clone());
+        let mut first = vec![world(&s)];
+        while s.step() {
+            first.push(world(&s));
+        }
+        for from in [0, 150] {
+            s.rebuild(from);
+            for t in from..=s.lifetime() {
+                assert!(world(&s) == first[t as usize], "{name}: tick {t} is another one after going back to {from}");
+                s.step();
+            }
+        }
+    }
+}
+
 fn eco() -> Config {
     Config::from_yaml(
         "

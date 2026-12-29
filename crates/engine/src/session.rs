@@ -50,6 +50,19 @@ struct Keyframe {
     states: Vec<f32>,
     /// In ecological mode births change genomes and identities too.
     eco: Option<(Vec<f32>, crate::evolve::Eco, Vec<u32>)>,
+    /// Predators with brains, where there are any.
+    hunters: Option<Hunters>,
+}
+
+/// What `Run` holds of predators with brains, beside the world: how they
+/// feel, sense and act, and who they are where they are born in the world.
+#[derive(Clone)]
+struct Hunters {
+    genomes: Vec<f32>,
+    states: Vec<f32>,
+    obs: Vec<f32>,
+    out: Vec<f32>,
+    pred: Option<crate::evolve::PredEco>,
 }
 
 /// Recent history of the watched creature, one row per tick:
@@ -247,7 +260,9 @@ impl Session {
         }
         if t % KEYFRAME_EVERY == 0 && !self.keyframes.iter().any(|k| k.tick == t) {
             let eco = self.run.eco.clone().map(|e| (self.run.genomes.clone(), e, self.run.roots.clone()));
-            self.keyframes.push(Keyframe { tick: t, world: w.clone(), states: self.run.states.clone(), eco });
+            let r = &self.run;
+            let hunters = (!r.pred_genomes.is_empty()).then(|| Hunters { genomes: r.pred_genomes.clone(), states: r.pred_states.clone(), obs: r.pred_obs.clone(), out: r.pred_out.clone(), pred: r.pred.clone() });
+            self.keyframes.push(Keyframe { tick: t, world: w.clone(), states: r.states.clone(), eco, hunters });
             self.keyframes.sort_by_key(|k| k.tick);
         }
         for i in 0..self.interventions.len() {
@@ -386,6 +401,9 @@ impl Session {
             self.run.genomes = genomes;
             self.run.eco = Some(eco);
             self.run.roots = roots;
+        }
+        if let Some(h) = k.hunters.clone() {
+            (self.run.pred_genomes, self.run.pred_states, self.run.pred_obs, self.run.pred_out, self.run.pred) = (h.genomes, h.states, h.obs, h.out, h.pred);
         }
         self.trace.rows.clear();
         let watch = self.watch.take();
