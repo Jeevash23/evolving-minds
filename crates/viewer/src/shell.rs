@@ -535,9 +535,9 @@ impl Shell {
         let info = self.info().ok_or("no run open")?;
         let (first, n) = (info.last_seed + 1, self.add.max(1));
         let args = vec!["run".to_string(), info.dir.join("config.yaml").display().to_string(), "--seeds".into(), format!("{first}..{}", first + n), "--out".into(), self.runs_root().display().to_string(), "--quiet".into()];
-        data::start_job(&self.root, &info.unit, &args)?;
+        let how = data::start_job(&self.root, &info.unit, &args)?;
         self.add = 0;
-        Ok(format!("Adding {} in the background, from seed {first}", if n == 1 { "1 seed".to_string() } else { format!("{n} seeds") }))
+        Ok(format!("Adding {} in the background, from seed {first}{how}", if n == 1 { "1 seed".to_string() } else { format!("{n} seeds") }))
     }
 
     /// The list of runs as rows: pinned first, sweeps gathered, filtered
@@ -834,7 +834,7 @@ impl Shell {
                 Ok(String::new())
             }
             Click::Resume => match self.info() {
-                Some(i) => data::start_job(&self.root, &i.unit, &["resume".into(), i.dir.display().to_string(), "--quiet".into()]).map(|_| "Resumed in the background".to_string()),
+                Some(i) => data::start_job(&self.root, &i.unit, &["resume".into(), i.dir.display().to_string(), "--quiet".into()]).map(|how| format!("Resumed in the background{how}")),
                 None => Err("no run open".into()),
             },
             Click::Plot | Click::TreeAt => self.open_nearest(),
@@ -886,9 +886,9 @@ impl Shell {
             if self.threads > 0 {
                 args.extend(["--threads".to_string(), self.threads.to_string()]);
             }
-            data::start_job(&self.root, &data::unit_name(Path::new(&format!("sweep-{}", sweep.name))), &args)?;
+            let how = data::start_job(&self.root, &data::unit_name(Path::new(&format!("sweep-{}", sweep.name))), &args)?;
             self.screen = Screen::Runs;
-            return Ok(format!("Sweep started in the background: {} runs. Each cell appears here as its own run", sweep.cells.len() * self.launch_seeds() as usize));
+            return Ok(format!("Sweep started in the background: {} runs. Each cell appears here as its own run{how}", sweep.cells.len() * self.launch_seeds() as usize));
         }
         let cfg = info.parsed.clone()?;
         let dir = runner::run_dir(&self.runs_root(), &cfg);
@@ -896,9 +896,9 @@ impl Shell {
         if self.threads > 0 {
             args.extend(["--threads".to_string(), self.threads.to_string()]);
         }
-        data::start_job(&self.root, &data::unit_name(&dir), &args)?;
+        let how = data::start_job(&self.root, &data::unit_name(&dir), &args)?;
         self.open_run(dir);
-        Ok("Started in the background. It keeps going if this window is closed".into())
+        Ok(format!("Started in the background. It keeps going if this window is closed{how}"))
     }
 
     /// Generation under the mouse on the run or lineage screen.

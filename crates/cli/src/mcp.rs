@@ -5,7 +5,8 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     json!({ "name": name, "description": about, "inputSchema": { "type": "object", "properties": props, "required": required } })
@@ -78,15 +79,55 @@ fn em(args: &[String]) -> Result<Value, String> {
     }
 }
 
-fn background(job: &str, args: &[String]) -> Result<(), String> {
+/// Start a command that outlives this one, as a unit of the user's systemd
+/// where there is one. Without systemd, or with no user session for it to
+/// reach (a container, a bare ssh login), it is started as an ordinary
+/// process, and its number is returned.
+fn background(job: &str, args: &[String]) -> Result<Option<u32>, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let _ = Command::new("systemctl").args(["--user", "reset-failed", job]).output();
     let run = Command::new("systemd-run").args(["--user", "--collect", "-q", "--unit", job, "-p", "MemoryMax=8G", "-p", "MemorySwapMax=1G"]).arg(format!("--working-directory={}", root().display())).arg("--").arg(&exe).args(args).output();
-    match run {
-        Ok(o) if o.status.success() => Ok(()),
-        Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
-        Err(_) => Command::new(&exe).args(args).current_dir(root()).spawn().map(|_| ()).map_err(|e| e.to_string()),
+    if let Ok(o) = run {
+        if o.status.success() {
+            return Ok(None);
+        }
+        let why = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        // Any other refusal stands, such as a unit of this name at work.
+        if !no_user_session(&why) {
+            return Err(why);
+        }
     }
+    // systemd refuses a second unit of the same name. The same is done here,
+    // because two programs must not write one run folder.
+    static AT_WORK: Mutex<Vec<(String, Child)>> = Mutex::new(Vec::new());
+    let mut jobs = AT_WORK.lock().unwrap();
+    jobs.retain_mut(|j| matches!(j.1.try_wait(), Ok(None)));
+    if let Some((_, child)) = jobs.iter().find(|j| j.0 == job) {
+        return Err(format!("{job} is at work already, as process {}", child.id()));
+    }
+    // The replies of this server go to stdout, so the job must not write there.
+    let child = Command::new(&exe).args(args).current_dir(root()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let id = child.id();
+    jobs.push((job.to_string(), child));
+    Ok(Some(id))
+}
+
+/// Whether `systemd-run --user` failed because it has no session to talk to.
+fn no_user_session(stderr: &str) -> bool {
+    stderr.contains("bus") && (stderr.contains("Failed to connect") || stderr.contains("Failed to create bus connection"))
+}
+
+/// The reply of a tool that started a job.
+fn started(job: &str, process: Option<u32>, more: Value) -> Value {
+    let mut v = json!({ "started": true, "job": job });
+    if let Some(id) = process {
+        v["process"] = json!(id);
+        v["note"] = json!(format!("There is no systemd user session here, so the job runs as the ordinary process {id}. stop_job cannot stop it. To stop it, end that process."));
+    }
+    for (k, x) in more.as_object().into_iter().flatten() {
+        v[k] = x.clone();
+    }
+    v
 }
 
 fn job_name(what: &str) -> String {
@@ -149,8 +190,8 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let job = job_name(&dir.file_name().unwrap_or_default().to_string_lossy());
             let mut args = with(&["run", &config]);
             args.push("--quiet".into());
-            background(&job, &args)?;
-            Ok(json!({ "started": true, "job": job, "run_dir": dir.display().to_string(), "next": "poll run_status with this run_dir. Use report when it is complete" }))
+            let process = background(&job, &args)?;
+            Ok(started(&job, process, json!({ "run_dir": dir.display().to_string(), "next": "poll run_status with this run_dir. Use report when it is complete" })))
         }
         "relive" => {
             let path = need("path")?;
@@ -164,8 +205,8 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             if let Some(v) = num("threads") {
                 args.extend(["--threads".to_string(), v.to_string()]);
             }
-            background(&job, &args)?;
-            Ok(json!({ "started": true, "job": job, "out": out, "next": "the job ends when every seed has been lived again. Read the reply from the out file, then call openness" }))
+            let process = background(&job, &args)?;
+            Ok(started(&job, process, json!({ "out": out, "next": "the job ends when every seed has been lived again. Read the reply from the out file, then call openness" })))
         }
         "plan_sweep" => em(&["sweep".into(), need("sweep")?, "--dry-run".into()]),
         "start_sweep" => {
@@ -175,8 +216,8 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let job = job_name(&format!("sweep-{name}"));
             let mut args = with(&["sweep", &sweep]);
             args.push("--quiet".into());
-            background(&job, &args)?;
-            Ok(json!({ "started": true, "job": job, "manifest": format!("runs/{name}.sweep.json"), "cells": plan["sweep"]["cells"].as_array().map_or(0, Vec::len), "next": "poll report with the manifest path" }))
+            let process = background(&job, &args)?;
+            Ok(started(&job, process, json!({ "manifest": format!("runs/{name}.sweep.json"), "cells": plan["sweep"]["cells"].as_array().map_or(0, Vec::len), "next": "poll report with the manifest path" })))
         }
         "stop_job" => {
             let job = need("job")?;
@@ -186,8 +227,8 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
         "resume_run" => {
             let dir = need("run_dir")?;
             let job = job_name(&Path::new(&dir).file_name().unwrap_or_default().to_string_lossy());
-            background(&job, &["resume".into(), dir.clone(), "--quiet".into()])?;
-            Ok(json!({ "started": true, "job": job, "run_dir": dir }))
+            let process = background(&job, &["resume".into(), dir.clone(), "--quiet".into()])?;
+            Ok(started(&job, process, json!({ "run_dir": dir })))
         }
         "run_status" => em(&["status".into(), need("run_dir")?]),
         "report" => em(&["report".into(), need("path")?]),

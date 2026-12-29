@@ -4,7 +4,7 @@
 use em_engine::runner::{self, Status};
 use em_engine::{store, Config};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -740,6 +740,9 @@ pub fn refresh(root: &Path, shared: &Mutex<Shared>) {
 
 /// Start `em run` (or `em resume`) as a background unit that outlives the
 /// window and shows up under its own name in the system's process tools.
+/// Without systemd, or with no user session for it to reach, it is started
+/// as an ordinary process. The reply is then a sentence that says so, and
+/// it is empty otherwise.
 pub fn start_job(root: &Path, unit: &str, args: &[String]) -> Result<String, String> {
     let em = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("em"))).filter(|p| p.is_file()).ok_or("the em program is not next to em-view. Run: cargo build --release")?;
     let _ = Command::new("systemctl").args(["--user", "reset-failed", unit]).output();
@@ -750,12 +753,33 @@ pub fn start_job(root: &Path, unit: &str, args: &[String]) -> Result<String, Str
         .arg(&em)
         .args(args)
         .output();
-    match cage {
-        Ok(o) if o.status.success() => Ok(format!("started as {unit}")),
-        Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
-        // No systemd here: start it directly.
-        Err(_) => Command::new(&em).args(args).current_dir(root).spawn().map(|_| "started".to_string()).map_err(|e| e.to_string()),
+    if let Ok(o) = cage {
+        if o.status.success() {
+            return Ok(String::new());
+        }
+        let why = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        // Any other refusal stands, such as a unit of this name at work.
+        if !no_user_session(&why) {
+            return Err(why);
+        }
     }
+    // systemd refuses a second unit of the same name. The same is done here,
+    // because two programs must not write one run folder.
+    static AT_WORK: Mutex<Vec<(String, Child)>> = Mutex::new(Vec::new());
+    let mut jobs = AT_WORK.lock().unwrap();
+    jobs.retain_mut(|j| matches!(j.1.try_wait(), Ok(None)));
+    if let Some((_, child)) = jobs.iter().find(|j| j.0 == unit) {
+        return Err(format!("{unit} is at work already, as process {}", child.id()));
+    }
+    let child = Command::new(&em).args(args).current_dir(root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let id = child.id();
+    jobs.push((unit.to_string(), child));
+    Ok(format!(". There is no systemd session here, so stop it with: kill {id}"))
+}
+
+/// Whether `systemd-run --user` failed because it has no session to talk to.
+fn no_user_session(stderr: &str) -> bool {
+    stderr.contains("bus") && (stderr.contains("Failed to connect") || stderr.contains("Failed to create bus connection"))
 }
 
 /// If this run belongs to a sweep that is running now, the name of the

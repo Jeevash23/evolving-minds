@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// A folder of its own for one test, with a small config in it.
 struct Place(PathBuf);
@@ -153,4 +153,37 @@ fn a_seed_with_a_damaged_log_is_named() {
     // A seed that has not come as far as a log is no fault.
     std::fs::remove_file(&log).unwrap();
     commands(&|c| assert!(p.ask(c).get("seeds_unreadable").is_none(), "em {c}: a log that is not there yet"));
+}
+
+#[test]
+fn a_job_starts_where_there_is_no_systemd_session() {
+    use std::io::{BufRead, BufReader, Write};
+    let p = Place::new("no-session");
+    // The server, with no session bus to reach.
+    let mut server = Command::new(env!("CARGO_BIN_EXE_em")).arg("mcp").current_dir(&p.0).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus").env("XDG_RUNTIME_DIR", "/nonexistent").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut call = |tool: &str, arguments: Value| -> Result<Value, String> {
+        writeln!(to, "{}", serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": arguments } })).unwrap();
+        // Every line is a reply. A job that wrote here would break the next.
+        let v: Value = serde_json::from_str(&from.next().unwrap().unwrap()).unwrap();
+        let text = v["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if v["result"]["isError"] == true { Err(text) } else { Ok(serde_json::from_str(&text).unwrap()) }
+    };
+    let v = call("start_run", serde_json::json!({ "config": "small.yaml", "seeds": 1 })).unwrap();
+    assert!(v["started"] == true && v["process"].as_u64().is_some() && v["note"].as_str().unwrap().contains("no systemd user session"), "{v}");
+    let done = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        call("run_status", serde_json::json!({ "run_dir": v["run_dir"] })).is_ok_and(|s| s["seeds_complete"] == 1)
+    });
+    assert!(done, "the job did not run to its end");
+    // A second job on the same run folder is refused while the first works.
+    let small = std::fs::read_to_string(p.path("small.yaml")).unwrap();
+    std::fs::write(p.path("long.yaml"), small.replace("name: small", "name: long").replace("generations: 6", "generations: 1000000")).unwrap();
+    let first = call("start_run", serde_json::json!({ "config": "long.yaml", "seeds": 1 })).unwrap()["process"].to_string();
+    let second = call("start_run", serde_json::json!({ "config": "long.yaml", "seeds": 1 }));
+    let stopped = Command::new("kill").arg(&first).status().unwrap();
+    assert!(second.unwrap_err().contains("at work already") && stopped.success());
+    drop(to);
+    server.wait().unwrap();
 }

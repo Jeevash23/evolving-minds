@@ -104,7 +104,7 @@ The repository's `.mcp.json` registers it for clients that read that file when a
 | --- | --- |
 | `list_runs`, `list_configs` | What is on disk |
 | `check_config` | Validate a config and return its hash |
-| `start_run`, `start_sweep` | Start work in the background and return at once with a job name |
+| `start_run`, `start_sweep` | Start work in the background and return at once with a job name. Where there is no systemd user session the job is an ordinary process, and the reply has its number under `process` |
 | `run_status`, `report` | Progress, and summaries read back from the saved logs |
 | `stop_job`, `resume_run` | Stop a background job, or carry on an unfinished run |
 | `plan_sweep` | Expand a sweep into its cells without running it |
