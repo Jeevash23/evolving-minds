@@ -575,7 +575,10 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                 }
                 cells.push(v);
             }
-            let v = json!({ "sweep": sweep.name, "seeds": sweep.seeds, "cells": cells });
+            let mut v = json!({ "sweep": sweep.name, "seeds": sweep.seeds, "cells": cells });
+            // Cells that are a seed short may have a log that cannot be read.
+            let short = sweep.cells.iter().zip(&rows).filter(|(_, row)| row["seeds_read"] < sweep.seeds as f64);
+            learners::say_unreadable(&mut v, &mut text, short.flat_map(|(c, _)| (0..sweep.seeds).map(move |s| (Some(c.index), PathBuf::from(&c.run_dir), s))));
             save(a, &v)?;
             Ok((v, text))
         }
@@ -587,11 +590,15 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                 if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 }
             };
             let mut seeds = Vec::new();
+            let mut unread = Vec::new();
             let mut extra_rows: Vec<serde_json::Map<String, Value>> = Vec::new();
             let mut text = format!("{}  {}  read from generations.parquet\n{:>5} {:>5} {:>15} {:>15} {:>10} {:>15} {:>15} {:>12}\n", m.name, &m.config_hash[..12], "seed", "gens", "foraging first5", "foraging last5", "survivors", "learning first", "learning last", "innate bias");
             for &seed in &m.seeds {
                 let path = runner::seed_dir(&dir, seed).join("generations.parquet");
-                let Ok(rows) = store::read_table(&path) else { continue };
+                let Ok(rows) = store::read_table(&path) else {
+                    unread.push((None, dir.clone(), seed));
+                    continue;
+                };
                 if rows.is_empty() {
                     continue;
                 }
@@ -635,7 +642,7 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                     text += &format!("  {k} {:.3}", v.as_f64().unwrap_or(f64::NAN));
                 }
             }
-            let v = json!({
+            let mut v = json!({
                 "run_dir": dir.display().to_string(), "name": m.name, "config_hash": m.config_hash, "architecture": cfg.brain.architecture,
                 "seeds_read": seeds.len(), "foraging_improved_seeds": improved,
                 "mean_foraging_first5": all("foraging_first5"), "mean_foraging_last5": all("foraging_last5"),
@@ -643,6 +650,7 @@ fn command(a: &Args) -> Result<(Value, String), String> {
                 "more": more_means,
                 "seeds": seeds,
             });
+            learners::say_unreadable(&mut v, &mut text, unread);
             save(a, &v)?;
             Ok((v, text))
         }

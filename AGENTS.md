@@ -22,7 +22,7 @@ Every command takes `--json` and then prints exactly one JSON document on stdout
 | Run part of one, as if interrupted | `em run CONFIG.yaml --stop-at GEN --json` |
 | Carry on an unfinished run | `em resume RUN_DIR --json` |
 | Progress of a run | `em status RUN_DIR --json` |
-| Summary read back from the logs | `em report RUN_DIR --json` |
+| Summary read back from the logs | `em report RUN_DIR --json`. A seed whose log is damaged is listed under `seeds_unreadable`, here and in `em learners`. The field is there only when a log cannot be read |
 | Expand a grid without running it | `em sweep SWEEP.yaml --dry-run --json` |
 | Run a grid | `em sweep SWEEP.yaml --seeds N --json` |
 | One row per cell of a grid | `em report runs/NAME.sweep.json --json` |

@@ -124,3 +124,33 @@ fn the_learning_probe_reads_the_checkpoint_it_is_asked_for() {
     assert_eq!(p.ask(&format!("probe score {run} --predators"))["generation"], 6);
     assert!(p.refused(&format!("probe score {run} --predators --checkpoint 0")).contains("started from"));
 }
+
+#[test]
+fn a_seed_with_a_damaged_log_is_named() {
+    let p = Place::new("damaged");
+    std::fs::write(p.path("pair.sweep.yaml"), "name: pair\nbase: small.yaml\nseeds: 2\naxes:\n  world.fixity: [1.0, 0.5]\n").unwrap();
+    p.ask("sweep pair.sweep.yaml");
+    let cell = p.ask("sweep pair.sweep.yaml --dry-run")["sweep"]["cells"][1]["run_dir"].as_str().unwrap().to_string();
+    let commands = |ask: &dyn Fn(&str)| {
+        ask(&format!("report {cell}"));
+        ask("report runs/pair.sweep.json");
+        ask(&format!("learners {cell}"));
+        ask("learners runs/pair.sweep.json");
+        ask("learners runs/pair.sweep.json --score 2 --at 2,4");
+    };
+    commands(&|c| assert!(p.ask(c).get("seeds_unreadable").is_none(), "em {c}: every log can be read"));
+    let log = p.path(&cell).join("seed-001/generations.parquet");
+    let whole = std::fs::read(&log).unwrap();
+    std::fs::write(&log, &whole[..500]).unwrap();
+    commands(&|c| {
+        let v = p.ask(c);
+        let bad = v["seeds_unreadable"].as_array().unwrap_or_else(|| panic!("em {c} says nothing of the damaged log"));
+        assert!(bad.len() == 1 && bad[0]["seed"] == 1 && bad[0]["error"].as_str().unwrap().contains("generations.parquet"), "em {c}: {bad:?}");
+        assert_eq!(bad[0]["cell"].as_u64(), c.contains(".json").then_some(1), "em {c}");
+        let text = String::from_utf8_lossy(&p.em(c).stdout).to_string();
+        assert!(text.contains("The log of seed 1"), "em {c}: {text}");
+    });
+    // A seed that has not come as far as a log is no fault.
+    std::fs::remove_file(&log).unwrap();
+    commands(&|c| assert!(p.ask(c).get("seeds_unreadable").is_none(), "em {c}: a log that is not there yet"));
+}

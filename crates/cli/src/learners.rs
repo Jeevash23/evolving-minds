@@ -495,6 +495,31 @@ pub fn score_with(dir: &Path, seed: u32, version: u32, generation: Option<u32>, 
     Ok(v)
 }
 
+/// Say in a reply which seeds have a log that cannot be read. `seeds` are
+/// those a command got nothing from, each with its cell in a sweep. They
+/// are listed under `seeds_unreadable`, and a line is added to the text
+/// for each. With none of them damaged the reply is what it always was.
+pub fn say_unreadable(v: &mut Value, text: &mut String, seeds: impl IntoIterator<Item = (Option<usize>, PathBuf, u32)>) {
+    let mut list = Vec::new();
+    for (cell, dir, seed) in seeds {
+        let Some(why) = store::log_fault(&runner::seed_dir(&dir, seed)) else { continue };
+        let mut one = json!({ "seed": seed, "error": why });
+        let mut at = format!("seed {seed}");
+        if let Some(c) = cell {
+            one["cell"] = json!(c);
+            at = format!("{at} of cell {c}");
+        }
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        *text += &format!("The log of {at} cannot be read, so what it logged is missing here. {why}");
+        list.push(one);
+    }
+    if !list.is_empty() {
+        v["seeds_unreadable"] = Value::Array(list);
+    }
+}
+
 /// Each seed's learning index as the run logged it: the mean over the last
 /// tenth of the generations in which the probe ran.
 fn run_index(dir: &Path, seed: u32) -> Option<(f64, f64)> {
@@ -674,6 +699,12 @@ pub fn learners(target: &Path, o: &LearnersOpt) -> Result<(Value, String), Strin
         }
         r
     });
+    // Seeds with no index: not probed yet, or a log that cannot be read.
+    let no_index = || {
+        let mut v: Vec<(usize, u32)> = rows.iter().zip(&jobs).filter(|(r, _)| r["run_index"].is_null()).map(|(_, j)| (j.0, j.1)).collect();
+        v.dedup();
+        v.into_iter().map(|(g, seed)| (groups[g].cell, groups[g].dir.clone(), seed)).collect::<Vec<_>>()
+    };
     let t = o.threshold;
     let count = |rs: &[&Value], f: &dyn Fn(&Value) -> bool| rs.iter().filter(|r| f(r)).count();
     let num = |r: &Value, k: &str| r[k].as_f64();
@@ -853,8 +884,10 @@ pub fn learners(target: &Path, o: &LearnersOpt) -> Result<(Value, String), Strin
             At::Gens(v) => json!(v),
             _ => json!("all"),
         };
-        let v = json!({ "source": source, "threshold": t, "lead": lead.name(), "at": at, "home_rules": home_rules(), "cells": cells, "all": { "by_generation": gens, "trajectory": tr }, "seeds": rows });
-        return Ok((v, text.trim_end().to_string()));
+        let mut v = json!({ "source": source, "threshold": t, "lead": lead.name(), "at": at, "home_rules": home_rules(), "cells": cells, "all": { "by_generation": gens, "trajectory": tr }, "seeds": rows });
+        let mut text = text.trim_end().to_string();
+        say_unreadable(&mut v, &mut text, no_index());
+        return Ok((v, text));
     }
     let mut cells = Vec::new();
     let mut text = format!("{source}: learners are populations with index above {t}, wrong way below -{t}. Run index = the run's own probe, mean over its last tenth.\n");
@@ -935,11 +968,12 @@ pub fn learners(target: &Path, o: &LearnersOpt) -> Result<(Value, String), Strin
             text = text.trim_end().to_string();
         }
     }
-    let v = json!({
+    let mut v = json!({
         "source": source, "threshold": t, "lead": lead.name(),
         "home_rules": home_rules(),
         "cells": cells, "all": total, "seeds": rows,
     });
+    say_unreadable(&mut v, &mut text, no_index());
     Ok((v, text))
 }
 

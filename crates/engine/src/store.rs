@@ -668,6 +668,13 @@ pub fn read_table(path: &Path) -> Res<Vec<std::collections::BTreeMap<String, f64
     Ok(rows)
 }
 
+/// What is wrong with the log in this seed's folder, or None if it can be
+/// read. A seed with no log yet has not come that far, which is no fault.
+pub fn log_fault(seed_dir: &Path) -> Option<String> {
+    let log = seed_dir.join("generations.parquet");
+    if log.exists() { read_cols(&log, &[]).err() } else { None }
+}
+
 /// Read chosen numeric columns of a Parquet file as plain vectors, in the
 /// order asked for. Much lighter than `read_table` for big files.
 pub fn read_cols(path: &Path, names: &[&str]) -> Res<Vec<Vec<f64>>> {
