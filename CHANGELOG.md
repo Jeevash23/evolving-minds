@@ -10,6 +10,7 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - `em resume` refuses a run folder that was copied or renamed. Before, it wrote into the folder with the original name and said it was done.
 - `em probe score --checkpoint` is honoured by the learning probe, with and without `--predators`. Before, it took the latest checkpoint whatever was asked for.
 - `em report` and `em learners` name each seed whose log cannot be read, and list it under `seeds_unreadable`. Before, the seed was left out without a word.
+- A config is refused when a number in it is not finite, when a cost or a mutation size is below zero, when `probe.sample` is 0 with the learning probe on, or when its name cannot name a folder.
 
 ## 0.1.0, 19 December 2026
 

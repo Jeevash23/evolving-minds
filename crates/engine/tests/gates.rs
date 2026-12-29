@@ -3709,3 +3709,77 @@ fn plasticity_off_in_the_battery_leaves_a_brain_without_learning_rates_where_it_
     let (a, b) = (scores("insect", Start::Age(80), None), scores("insect", Start::Age(80), Some(PlasticityOff::Trials)));
     assert_ne!(a.2, b.2, "plasticity off in the trials changed nothing in an insect-style population");
 }
+
+#[test]
+fn a_config_with_numbers_no_world_can_have_is_refused() {
+    let base = "name: odd\npopulation: 32\nlifetime_ticks: 60\ngenerations: 2\nbrain: { architecture: recurrent, max_hidden: 6 }\n";
+    let with = |more: &str| Config::from_yaml(&format!("{base}{more}\n"));
+    assert!(with("").is_ok());
+    // Not a number, and without end. The setting is named.
+    for (more, names) in [
+        ("energy: { basal_per_tick: .nan }", "energy.basal_per_tick"),
+        ("energy: { start: .inf }", "energy.start"),
+        ("world: { bite_energy: -.inf }", "world.bite_energy"),
+        ("world: { size: [64, .inf] }", "world.size"),
+        ("genome: { mutation_sigma: .nan }", "genome.mutation_sigma"),
+        ("genome: { mutation_sigma: 1.0e+300 }", "genome.mutation_sigma"),
+        ("selection: { parent_fraction: .nan }", "selection.parent_fraction"),
+        ("body: { max_speed: .nan }", "body.max_speed"),
+    ] {
+        let said = with(more).expect_err(more);
+        assert!(said.contains(names), "{more}: {said}");
+    }
+    // Costs that would pay, and spreads below zero.
+    let living = "mode: ecological\nbody: { social_vision: true }\npredators: { count: 2, living: { ";
+    for (more, names) in [
+        ("energy: { basal_per_tick: -1 }".to_string(), "energy.basal_per_tick"),
+        ("energy: { move_per_tick: -0.01 }".into(), "energy.move_per_tick"),
+        ("genome: { mutation_sigma: -1 }".into(), "genome.mutation_sigma"),
+        ("genome: { init_sigma: -0.5 }".into(), "genome.init_sigma"),
+        (format!("{living}basal_per_tick: -0.1 }} }}"), "predators.living.basal_per_tick"),
+        (format!("{living}move_per_tick: -0.1 }} }}"), "predators.living.move_per_tick"),
+    ] {
+        let said = with(&more).expect_err(&more);
+        assert!(said.contains(names), "{more}: {said}");
+    }
+    for cost in ["cost_per_neuron", "cost_per_synapse"] {
+        let said = Config::from_yaml(&base.replace("max_hidden: 6", &format!("max_hidden: 6, {cost}: -0.001"))).expect_err(cost);
+        assert!(said.contains(&format!("brain.{cost}")), "{said}");
+    }
+    // Zero is a cost and a spread like any other.
+    assert!(with("energy: { basal_per_tick: 0, move_per_tick: 0 }\ngenome: { mutation_sigma: 0, init_sigma: 0 }").is_ok());
+    // The learning probe needs a creature to probe.
+    for version in [1, 2] {
+        assert!(with(&format!("probes: [learning]\nprobe: {{ version: {version}, sample: 0 }}")).unwrap_err().contains("probe.sample"));
+    }
+    assert!(with("probe: { sample: 0 }").is_ok(), "nothing is probed, so nothing is asked of the sample");
+    // The name is part of the folder's name.
+    for name in ["''", "' '", "../../evil", "a/b", "'a\\b'", "a..b"] {
+        let said = Config::from_yaml(&base.replace("name: odd", &format!("name: {name}"))).expect_err(name);
+        assert!(said.contains("name"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn no_config_in_the_project_has_such_numbers_or_names() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs");
+    let mut n = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        let read = if name.ends_with(".sweep.yaml") {
+            em_engine::sweep::load(&p, std::path::Path::new("runs")).map(|_| ())
+        } else if name.ends_with(".yaml") {
+            Config::load(&p).map(|_| ())
+        } else {
+            continue;
+        };
+        // A config may be refused for another reason, such as a brain that
+        // only a program of its own has.
+        if let Err(e) = read {
+            assert!(!["finite", "below 0", "probe.sample", "folder"].iter().any(|w| e.contains(w)), "{name}: {e}");
+        }
+        n += 1;
+    }
+    assert!(n > 30, "{n} configs were read");
+}

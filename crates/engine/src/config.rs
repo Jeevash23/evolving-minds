@@ -713,6 +713,13 @@ impl Config {
 
     pub fn validate(&self) -> Result<(), String> {
         let e = |m: String| Err(format!("config: {m}"));
+        self.numbers()?;
+        if self.name.trim().is_empty() || self.name.contains(['/', '\\']) || self.name.contains("..") {
+            return e(format!("name '{}' cannot name a folder. Give a name that is not empty and holds no slash and no two dots in a row", self.name));
+        }
+        if self.probe.sample == 0 && self.wants_probe("learning") {
+            return e("probe.sample must be at least 1 with learning in probes. It is how many creatures are probed".into());
+        }
         if self.mode != "generational" && self.mode != "ecological" {
             return e(format!("unknown mode '{}' (generational or ecological)", self.mode));
         }
@@ -949,6 +956,41 @@ impl Config {
         }
         if self.probe.every_generations == 0 || self.log.every_generations != 1 {
             return e("probe.every_generations must be at least 1 and log.every_generations must be 1".into());
+        }
+        Ok(())
+    }
+
+    /// Refuse numbers that no world can have: any setting that is not a
+    /// finite number, and a cost or a spread below zero. Such a run would go
+    /// to its end and log numbers that mean nothing.
+    fn numbers(&self) -> Result<(), String> {
+        fn odd(path: &str, v: &serde_yaml::Value) -> Option<String> {
+            use serde_yaml::Value as V;
+            match v {
+                V::Number(n) => (!n.as_f64().is_some_and(f64::is_finite)).then(|| path.to_string()),
+                V::Sequence(list) => list.iter().find_map(|x| odd(path, x)),
+                V::Mapping(m) => m.iter().find_map(|(k, x)| odd(&[path, k.as_str().unwrap_or("")].join(if path.is_empty() { "" } else { "." }), x)),
+                _ => None,
+            }
+        }
+        let all = serde_yaml::to_value(self).map_err(|x| format!("config: {x}"))?;
+        if let Some(path) = odd("", &all) {
+            return Err(format!("config: {path} must be a finite number"));
+        }
+        let living = self.predators.living.as_ref();
+        for (path, v) in [
+            ("energy.basal_per_tick", self.energy.basal_per_tick),
+            ("energy.move_per_tick", self.energy.move_per_tick),
+            ("brain.cost_per_neuron", self.brain.cost_per_neuron),
+            ("brain.cost_per_synapse", self.brain.cost_per_synapse),
+            ("genome.mutation_sigma", self.genome.mutation_sigma as f64),
+            ("genome.init_sigma", self.genome.init_sigma as f64),
+            ("predators.living.basal_per_tick", living.map_or(0.0, |l| l.basal_per_tick)),
+            ("predators.living.move_per_tick", living.map_or(0.0, |l| l.move_per_tick)),
+        ] {
+            if v < 0.0 {
+                return Err(format!("config: {path} must not be below 0"));
+            }
         }
         Ok(())
     }
