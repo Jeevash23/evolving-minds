@@ -709,8 +709,8 @@ impl Shell {
             }
         }
         // Folders of more runs, set among them by date or name. One that
-        // was found to hold no run is left out, and those that were moved
-        // away come last.
+        // was found to hold no run is left out, and links that lead nowhere
+        // come last.
         let (there, gone): (Vec<&FolderInfo>, Vec<&FolderInfo>) = self.folders.iter().filter(|f| f.runs != Some(0) && (q.is_empty() || f.name.to_lowercase().contains(&q))).partition(|f| f.gone.is_none());
         for f in there {
             let at = |row: &Row| -> std::cmp::Ordering {
@@ -2192,7 +2192,7 @@ impl Shell {
             what += &format!(", {}", if folders == 1 { "1 folder".to_string() } else { format!("{folders} folders") });
         }
         if gone > 0 {
-            what += &format!(", {gone} moved away");
+            what += &if gone == 1 { ", 1 link that leads nowhere now".to_string() } else { format!(", {gone} links that lead nowhere now") };
         }
         // The counts always show. A long path loses its beginning.
         let gap = c.measure("  /  ", Font::Ui);
@@ -2241,7 +2241,7 @@ impl Shell {
         let name_w = if r.w > 900.0 { r.w * 0.30 } else { r.w * 0.42 };
         c.label(r.x + 42.0, mid, &c.fit(&f.name, Font::UiBold, name_w - 50.0), Font::UiBold, if there { t.text } else { t.text3 });
         let what = match (&f.gone, f.runs) {
-            (Some(to), _) => format!("Moved away. It was in {}", Self::tidy(to.parent().unwrap_or(to))),
+            (Some(to), _) => format!("Not there now. A link to {}", Self::tidy(to)),
             (None, None) => "Folder, not counted yet".to_string(),
             (None, Some(1)) => "Folder with 1 run".to_string(),
             (None, Some(n)) => format!("Folder with {n} runs"),
