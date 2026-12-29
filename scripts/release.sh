@@ -10,8 +10,9 @@
 # release is only made if it gives the reference bytes.
 #
 # The archive holds bin/em and bin/em-view, the configs, the Python
-# package, the docs, and a desktop entry with its icon. To install it for
-# one user, from inside the unpacked folder:
+# package, the docs, the example brain, the licences of the fonts, and a
+# desktop entry with its icon. To install it for one user, from inside the
+# unpacked folder:
 #
 #   install -Dm755 -t ~/.local/bin bin/em bin/em-view
 #   install -Dm644 evolving-minds.png ~/.local/share/icons/hicolor/256x256/apps/evolving-minds.png
@@ -37,8 +38,10 @@ mkdir -p "$stage/bin"
 cp "$target/release/em" "$target/release/em-view" "$stage/bin/"
 # Only files git tracks go in, so no cache or local file of the machine it
 # was built on can slip into the archive. The determinism references let
-# `em selfcheck` run from the unpacked folder.
+# `em selfcheck` run from the unpacked folder. The fonts are built into
+# em-view, and their licence texts must go wherever it goes.
 git ls-files -z -- configs python docs results/determinism README.md AGENTS.md LICENSE CHANGELOG.md CONTRIBUTING.md \
+    'crates/viewer/fonts/OFL-*.txt' crates/viewer/fonts/README.md crates/cli/examples/own_brain.rs \
     | xargs -0 -I{} cp --parents {} "$stage/"
 cp dist/evolving-minds.desktop dist/evolving-minds.png "$stage/"
 mkdir -p dist
