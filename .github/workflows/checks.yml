@@ -1,0 +1,29 @@
+# What the byte comparison in determinism.yml does not reach: lint over
+# every crate, the app, the GPU crate and the Python package. The GPU crate
+# is built and not run, because the runners have no graphics card.
+name: Lint, app and Python
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Lint every crate
+        run: cargo clippy --release --workspace --all-targets
+      - name: Build em and the app
+        run: cargo build --release
+      - name: Run the tests of the app
+        run: cargo test --release -p em-viewer
+      - name: Run the tests of the Python package
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install numpy pytest
+          .venv/bin/python -m pytest python/tests

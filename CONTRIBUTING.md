@@ -22,7 +22,7 @@ em selfcheck --against results/determinism/golden.json
 em selfcheck --as sim-2 --against results/determinism/golden-sim-2.json
 ```
 
-All three must pass before a change is merged.
+All three must pass before a change is merged. `cargo clippy --release --workspace --all-targets` must end without an error. Its warnings are advice.
 
 | Check | What it shows |
 | --- | --- |

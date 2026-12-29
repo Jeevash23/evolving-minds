@@ -1,6 +1,10 @@
 //! Evolving Minds engine. See docs/MODEL.md for the science and
 //! docs/DESIGN.md for why the code is shaped the way it is.
 
+// Constants such as pi are written out by hand. Swapping one for the
+// standard library's could change the last bit, and with it old results.
+#![allow(clippy::approx_constant)]
+
 pub mod battery;
 pub mod bench;
 pub mod body;
