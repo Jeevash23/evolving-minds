@@ -136,7 +136,7 @@ em-view --sweep demo --screenshot out.png                      # a sweep on a gr
 em-view --runs /tmp/em-runs --sweep demo --screenshot out.png  # the same for runs kept in another folder
 em-view --sweep demo --converge FILE.json --keys 5 --screenshot out.png   # how alike the seeds of each cell ended
 em-view --live CONFIG.yaml --screenshot out.png --do "goto 120; select best"   # a world watched live
-em-view --sweep demo --keys c --click "1010,227 1010,403" --screenshot out.png   # two tiles compared
+em-view --sweep demo --keys c --click "436,227 654,315" --screenshot out.png   # two tiles compared
 em-view REPLAY.emr --screenshot out.png --do "goto 150; select best; view follow"
 ```
 
