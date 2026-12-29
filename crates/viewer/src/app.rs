@@ -34,7 +34,68 @@ const COMMANDS: [(&str, &str); 20] = [
     ("quit", "close the viewer"),
 ];
 
-const KEYS: &str = "Space play   ← → step   [ ] speed   Tab / B select   ↑ ↓ unit   K knock out   V view   3 3D   wheel zoom   F food   M mark   N next gen   C clear   PgUp / PgDn replay   : command";
+/// The few keys worth a place on screen. The rest are on the ? card.
+const KEYS: &str = "Space play   ← → step   B select   K knock out   V view   ? all keys";
+
+/// Every key of the instrument, for the ? card, by what it is about.
+pub const HELP: [(&str, &[(&str, &str)]); 4] = [
+    ("Time", &[("Space", "play or pause"), ("Left, Right", "one tick. Shift 10, Ctrl 100"), ("Home, End", "the first and the last tick"), ("[ and ]", "slower and faster"), ("m", "bookmark this tick"), (", and .", "the bookmark before and after"), ("PgUp, PgDn", "the replay before and after"), ("n", "live on into the next generation")]),
+    ("Creature and brain", &[("click, Tab", "choose a creature or a predator"), ("b", "the creature with most energy"), ("Up, Down", "choose a unit of its brain"), ("k", "knock the unit out, or restore it"), ("Esc", "let the unit go, then the creature")]),
+    ("World", &[("f", "drop food at the mouse"), ("1 to 4", "which food to drop"), ("c", "take back every intervention")]),
+    ("View", &[("v", "whole world, follow, or ride along"), ("3", "flat, or in three dimensions"), ("wheel, z", "zoom, and back to no zoom"), ("a d w s", "turn and tilt the 3D view"), ("r, t", "vision rays, trail"), ("l", "colour by lineage or by energy"), (":", "type a command")]),
+];
+
+/// How far a food item has grown back, from 0 to 1. An item that has only
+/// just come back is still growing. One that was never eaten, which has
+/// no time of regrowth, is whole from the first tick of the life.
+fn grown(whole: bool, regrown_at: u32, tick: u32, frac: f32) -> f32 {
+    if whole && regrown_at > 0 && regrown_at <= tick {
+        ((tick - regrown_at) as f32 + frac).min(8.0) / 8.0
+    } else {
+        1.0
+    }
+}
+
+/// One fact about a creature: what it is, its value and the colour of
+/// that, and a dot before the value if it has a colour of its own.
+struct Fact<'a> {
+    label: &'a str,
+    value: String,
+    col: Color,
+    dot: Option<Color>,
+}
+
+fn fact(label: &str, value: impl Into<String>, col: Color) -> Fact<'_> {
+    Fact { label, value: value.into(), col, dot: None }
+}
+
+/// Set facts side by side, on as many lines as they need. Returns the y
+/// under them.
+fn facts(c: &mut Canvas, x: f32, y: f32, width: f32, all: &[Fact]) -> f32 {
+    let (t, row) = (c.t, c.ch + 4.0);
+    let (mut xx, mut y) = (x, y);
+    for f in all {
+        // A fact with no value is a word by itself.
+        let before = if f.value.is_empty() { 0.0 } else { c.measure(f.label, Font::UiSmall) + 6.0 } + if f.dot.is_some() { 14.0 } else { 0.0 };
+        let value = c.fit(&f.value, Font::Mono, width - before);
+        let need = if f.value.is_empty() { c.measure(f.label, Font::UiSmall) } else { before + c.measure(&value, Font::Mono) };
+        if xx > x && xx + need > x + width {
+            (xx, y) = (x, y + row);
+        }
+        if f.value.is_empty() {
+            c.label(xx, y, f.label, Font::UiSmall, f.col);
+        } else {
+            let mut e = c.label(xx, y, f.label, Font::UiSmall, t.text3) + 6.0;
+            if let Some(dot) = f.dot {
+                c.disc(e + 4.0, y + c.ch * 0.5, 4.0, dot);
+                e += 14.0;
+            }
+            c.text(e, y, &value, f.col);
+        }
+        xx += need + 16.0;
+    }
+    y + row
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key {
@@ -87,6 +148,8 @@ pub struct App {
     time_rect: Rect,
     unit_hits: Vec<(Rect, usize, usize)>,
     pub quit: bool,
+    /// The command "help" asked for the ? card, which the shell draws.
+    pub want_help: bool,
     /// 0 whole world, 1 follow the selected creature, 2 ride along with it
     /// (its heading points up).
     view: usize,
@@ -147,7 +210,7 @@ impl App {
             view: 0, zoom: [1.0, (bw / (s.run.world.body.range * 4.0)).max(1.5), (bw / (s.run.world.body.range * 3.0)).max(2.0)], center: (bw * 0.5, bh * 0.5), cam: (bw * 0.5, bh * 0.5, 1.0, (0.0, 1.0)), prev: Vec::new(), prev_tick: u32::MAX, time: 0.0, fx: Vec::new(),
             s, playing: false, speed: 4, acc: 0.0, unit: None, cue: 0, marks: Vec::new(), rays: true, trail: true, by_lineage: true,
             palette: None, msg: String::new(), mouse: (-1.0, -1.0), scrubbing: false,
-            world_rect: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, time_rect: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, unit_hits: Vec::new(), quit: false,
+            world_rect: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, time_rect: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, unit_hits: Vec::new(), quit: false, want_help: false,
         }
     }
 
@@ -405,7 +468,10 @@ impl App {
                 self.by_lineage = !self.by_lineage;
                 Ok(if self.by_lineage { "colour shows lineage" } else { "colour shows energy" }.into())
             }
-            "help" => Ok(KEYS.into()),
+            "help" => {
+                self.want_help = true;
+                Ok(String::new())
+            }
             "quit" => {
                 self.quit = true;
                 Ok(String::new())
@@ -419,6 +485,11 @@ impl App {
             Ok(m) => m,
             Err(e) => format!("! {e}"),
         };
+    }
+
+    /// Whether a command is being typed.
+    pub fn typing(&self) -> bool {
+        self.palette.is_some()
     }
 
     pub fn key(&mut self, key: Key, shift: bool, ctrl: bool) {
@@ -872,7 +943,6 @@ impl App {
             x = c.label(x, y, label, Font::UiSmall, t.text3) + 6.0;
             x = c.text(x, y, value, col) + 18.0;
         };
-        field(c, "config", &s.run.hash.short(), t.text2);
         field(c, "brain", s.run.brain.layout().name, t.text);
         field(c, "seed", &s.run.seed.to_string(), t.text);
         field(c, if s.run.eco.is_some() { "epoch" } else { "gen" }, &s.run.gen.to_string(), t.text);
@@ -890,6 +960,8 @@ impl App {
             field(c, "predators", &world.pred_alive_count().to_string(), t.text);
         }
         field(c, if self.playing { "playing" } else { "paused" }, &format!("{}/s", SPEEDS[self.speed]), if self.playing { t.success } else { t.text2 });
+        // Last, because it is the first that can go when there is no room.
+        field(c, "config", &s.run.hash.short(), t.text2);
         if world.has_diet() && !world.diet_in_world() {
             // With a diet the world has no good cue. Each creature has its own.
             if x + 190.0 < limit {
@@ -1037,9 +1109,7 @@ impl App {
             if !seen(p, size * 2.5) {
                 continue;
             }
-            // A whole item that has only just come back is still growing.
-            let age = world.tick.saturating_sub(world.fregrow[j]) as f32 + frac;
-            let grow = if world.famount[j] == bites && world.fregrow[j] <= world.tick { (age / 8.0).min(1.0) } else { 1.0 };
+            let grow = grown(world.famount[j] == bites, world.fregrow[j], world.tick, frac);
             // In a world with regions, food that pays where it lies has a
             // ring. Its cue then matches the colour of the ground under it.
             if world.regions > 1 && world.ftype[j] == world.good_in(world.good_now(), world.region_of(world.fx[j])) {
@@ -1348,8 +1418,7 @@ impl App {
             c.opacity = fog(d).max(0.05);
             match what {
                 What::Food(j) => {
-                    let age = world.tick.saturating_sub(world.fregrow[j]) as f32 + frac;
-                    let grow = if world.famount[j] == bites && world.fregrow[j] <= world.tick { (age / 8.0).min(1.0) } else { 1.0 };
+                    let grow = grown(world.famount[j] == bites, world.fregrow[j], world.tick, frac);
                     let st = Stand { at: p, s: (b.food_r * s).max(1.6), head: (1.0, 0.0), elev };
                     figure::morsel(c, &st, world.ftype[j] as usize, world.famount[j], bites, grow, t.cue[world.ftype[j] as usize % 4], t.shadow);
                 }
@@ -1459,7 +1528,7 @@ impl App {
             let tx = x + 126.0;
             let name = critter::name(self.identity(i));
             let e = c.label(tx, y + 10.0, &name, Font::Title, t.text) + 10.0;
-            c.label(e, y + 18.0, &format!("a {} · {} brain", look.species.name(), l.name), Font::UiSmall, t.text3);
+            c.label(e, y + 18.0, &c.fit(&format!("a {} · {} brain", look.species.name(), l.name), Font::UiSmall, x + pw - e), Font::UiSmall, t.text3);
             // How it is, in words, from the same numbers the face shows.
             let mood = if !alive {
                 "gone".to_string()
@@ -1485,7 +1554,7 @@ impl App {
             };
             c.label(tx, y + 40.0, &mood, Font::Ui, if alive { t.text2 } else { t.danger });
             // Energy against what it was born with.
-            let (bw, by) = ((pw - 126.0 - 16.0).min(260.0), y + 66.0);
+            let (bw, by) = ((pw - 126.0 - 50.0).clamp(40.0, 260.0), y + 66.0);
             c.rect(tx, by + 2.0, bw, 1.0, t.border_strong);
             let fill = if look.energy < 0.35 { t.danger } else if look.energy < 0.7 { t.warning } else { t.success };
             c.rect(tx, by + 1.0, (bw * look.energy).max(2.0), 3.0, fill);
@@ -1527,30 +1596,25 @@ impl App {
         let run = &self.s.run;
         let id = self.identity(i);
         let alive = world.alive(i);
-        let pair = |c: &mut Canvas, x: f32, y: f32, label: &str, value: &str, col: Color| -> f32 {
-            let e = c.label(x, y, label, Font::UiSmall, t.text3) + 6.0;
-            c.text(e, y, value, col) + 16.0
-        };
-        let mut xx = pair(c, x, y, "id", &id.to_string(), t.text);
-        xx = pair(c, xx, y, "slot", &i.to_string(), t.text);
         let state = if alive { "alive".to_string() } else { format!("died at tick {}", world.death_tick[i]) };
-        xx = c.label(xx, y, &state, Font::UiSmall, if alive { t.success } else { t.danger }) + 16.0;
         let rank = world.energy.iter().filter(|&&e| e > world.energy[i]).count() + 1;
-        xx = pair(c, xx, y, "energy", &format!("{:.2}", world.energy[i] as f64 / MICRO), t.text);
-        xx = pair(c, xx, y, "rank", &format!("{rank}/{n}"), t.text);
-        pair(c, xx, y, "bites", &format!("{} good  {} bad", world.good_bites[i], world.bad_bites[i]), t.text);
-        y += row;
+        y = facts(c, x, y, pw, &[
+            fact("id", id.to_string(), t.text),
+            fact("slot", i.to_string(), t.text),
+            fact(&state, "", if alive { t.success } else { t.danger }),
+            fact("energy", format!("{:.2}", world.energy[i] as f64 / MICRO), t.text),
+            fact("rank", format!("{rank}/{n}"), t.text),
+            fact("bites", format!("{} good  {} bad", world.good_bites[i], world.bad_bites[i]), t.text),
+        ]);
         let parent = run.parents[i];
         let siblings = if parent < 0 { 0 } else { run.parents.iter().filter(|&&p| p == parent).count() - 1 };
         let clan = run.roots.iter().filter(|&&q| q == run.roots[i]).count();
-        let mut xx = c.label(x, y, "lineage", Font::UiSmall, t.text3) + 8.0;
-        c.disc(xx + 4.0, y + c.ch * 0.5, 4.0, t.lineage(run.roots[i]));
-        xx += 14.0;
         let chain = if parent < 0 { format!("founder {id}") } else { format!("founder {} ← … ← parent {} ← {id}", run.roots[i], run.id(run.gen - 1, parent as usize)) };
-        xx = c.text(xx, y, &chain, t.text) + 16.0;
-        xx = pair(c, xx, y, "siblings", &siblings.to_string(), t.text2);
-        pair(c, xx, y, "same founder", &format!("{clan}/{n}"), t.text2);
-        y += row + 8.0;
+        y = facts(c, x, y, pw, &[
+            Fact { dot: Some(t.lineage(run.roots[i])), ..fact("lineage", chain, t.text) },
+            fact("siblings", siblings.to_string(), t.text2),
+            fact("same founder", format!("{clan}/{n}"), t.text2),
+        ]) + 8.0;
 
         // The world as this creature sees it: one column per vision ray,
         // left to right. A taller, brighter column is a nearer food.
@@ -1664,7 +1728,8 @@ impl App {
             y = self.section(c, r, y, "Unit", &label);
             let now = if g == 0 { obs[u] } else { l.groups[g].act.map_or(0.0, |o| state[o + u]) };
             let silenced = l.groups[g].gain.is_some_and(|o| state[o + u] == 0.0);
-            let mut xx = pair(c, x, y, "now", &format!("{now:+.3}"), t.text);
+            let e = c.label(x, y, "now", Font::UiSmall, t.text3) + 6.0;
+            let mut xx = c.text(e, y, &format!("{now:+.3}"), t.text) + 16.0;
             if silenced {
                 let bw = c.measure("knocked out", Font::UiSmall) + 16.0;
                 c.round(xx, y - 2.0, bw, c.ch + 4.0, 2.0, mix(t.bg, t.danger, 0.12));
@@ -1749,7 +1814,7 @@ impl App {
                 let full = self.s.run.cfg.predators.living.as_ref().map_or(60.0, |v| v.reproduce_at).max(1.0);
                 let energy = world.pred_energy[p] as f64 / MICRO;
                 let frac = (energy / full).clamp(0.0, 1.0) as f32;
-                let (bw, by) = ((pw - 126.0 - 16.0).min(260.0), y + 66.0);
+                let (bw, by) = ((pw - 126.0 - 50.0).clamp(40.0, 260.0), y + 66.0);
                 c.rect(tx, by + 2.0, bw, 1.0, t.border_strong);
                 c.rect(tx, by + 1.0, (bw * frac).max(2.0), 3.0, if frac < 0.25 { t.danger } else if frac < 0.6 { t.warning } else { t.success });
                 c.label(tx + bw + 10.0, by - 5.0, &format!("{energy:.1}"), Font::MonoSmall, t.text3);
@@ -1758,26 +1823,23 @@ impl App {
         }
 
         y = self.section(c, r, y, "Predator", "");
-        let pair = |c: &mut Canvas, x: f32, y: f32, label: &str, value: &str, col: Color| -> f32 {
-            let e = c.label(x, y, label, Font::UiSmall, t.text3) + 6.0;
-            c.text(e, y, value, col) + 16.0
-        };
         let run = &self.s.run;
-        let mut xx = pair(c, x, y, "slot", &p.to_string(), t.text);
+        let mut said = vec![fact("slot", p.to_string(), t.text)];
         if let Some(pe) = &run.pred {
-            xx = pair(c, xx, y, "id", &pe.ids[p].to_string(), t.text);
+            said.push(fact("id", pe.ids[p].to_string(), t.text));
         }
-        xx = c.label(xx, y, if alive { "alive" } else { "empty slot" }, Font::UiSmall, if alive { t.success } else { t.danger }) + 16.0;
-        xx = pair(c, xx, y, "caught", &world.pred_caught[p].to_string(), t.text);
-        pair(c, xx, y, "of", &format!("{} by all", world.caught), t.text2);
-        y += row;
+        said.push(fact(if alive { "alive" } else { "empty slot" }, "", if alive { t.success } else { t.danger }));
+        said.push(fact("caught", world.pred_caught[p].to_string(), t.text));
+        said.push(fact("of", format!("{} by all", world.caught), t.text2));
+        y = facts(c, x, y, pw, &said);
         if let Some(pe) = &run.pred {
             let life = run.cfg.lifetime_ticks as i64;
             let now = run.gen as i64 * life + world.tick as i64;
-            let mut xx = pair(c, x, y, "age", &format!("{} ticks", (now - pe.born[p]).max(0)), t.text);
-            xx = pair(c, xx, y, "parent", &if pe.parent_ids[p] < 0 { "none, a founder or a newcomer".to_string() } else { pe.parent_ids[p].to_string() }, t.text);
-            pair(c, xx, y, "alive now", &format!("{} of {} slots", world.pred_alive_count(), world.pred.len()), t.text2);
-            y += row;
+            y = facts(c, x, y, pw, &[
+                fact("age", format!("{} ticks", (now - pe.born[p]).max(0)), t.text),
+                fact("parent", if pe.parent_ids[p] < 0 { "none, a founder or a newcomer".to_string() } else { pe.parent_ids[p].to_string() }, t.text),
+                fact("alive now", format!("{} of {} slots", world.pred_alive_count(), world.pred.len()), t.text2),
+            ]);
         }
         y += 8.0;
 
@@ -1863,7 +1925,9 @@ impl App {
         c.rect(x, r.y + 14.0, r.w - 28.0, 1.0, t.text);
         critter::mascot(c, (x + 50.0, r.y + 14.0 + ph * 0.5 + 2.0), 38.0, Species::of(run.brain.layout().name), t.lineage(run.roots.first().copied().unwrap_or(0)), self.time);
         c.label(x + 100.0, r.y + 28.0, "Nobody selected", Font::UiBold, t.text);
-        c.label(x + 100.0, r.y + 48.0, &c.fit("Click a creature or a predator in the world, or press B for the creature with most energy. V follows it.", Font::UiSmall, r.w - 28.0 - 116.0), Font::UiSmall, t.text2);
+        for (k, line) in crate::shell::wrap(c, "Click a creature or a predator in the world, or press B for the creature with most energy. V follows it.", Font::UiSmall, r.w - 28.0 - 116.0).iter().take(3).enumerate() {
+            c.label(x + 100.0, r.y + 48.0 + k as f32 * 16.0, line, Font::UiSmall, t.text2);
+        }
         let mut y = self.section(c, r, r.y + 14.0 + ph + 14.0, "Config", &format!("frozen   sha256 {}", run.hash.hex()));
         let yaml = cfg.to_yaml();
         let col_w = (r.w - 28.0) / 2.0;
@@ -1888,7 +1952,10 @@ impl App {
         y = (y + per_col as f32 * row + 10.0).min(r.y + r.h - 8.0 * row);
         y = self.section(c, r, y, "Interventions", &format!("{} on this timeline, each one logged", self.s.interventions.len()));
         if self.s.interventions.is_empty() {
-            c.label(x, y, "None yet. Select a creature (click, Tab or B), choose a unit, press K. Press F to drop food.", Font::UiSmall, t.text2);
+            for line in crate::shell::wrap(c, "None yet. Select a creature (click, Tab or B), choose a unit, press K. Press F to drop food.", Font::UiSmall, r.w - 28.0) {
+                c.label(x, y, &line, Font::UiSmall, t.text2);
+                y += row;
+            }
         }
         for iv in self.s.interventions.iter().rev().take(6) {
             let text = serde_json::to_string(&iv.action).unwrap_or_default();
@@ -1938,7 +2005,10 @@ impl App {
         let mut tick = 0.0;
         while tick <= life {
             c.rect(tx(tick), ay - 2.0, 1.0, 4.0, t.border_strong);
-            c.label(tx(tick) + 4.0, ay, &format!("{tick:.0}"), Font::MonoSmall, t.text3);
+            // The number of the last tick stands before it, inside the window.
+            let (said, x) = (format!("{tick:.0}"), tx(tick));
+            let wide = c.measure(&said, Font::MonoSmall);
+            c.label(if x + 4.0 + wide > r.x + r.w - 2.0 { x - 4.0 - wide } else { x + 4.0 }, ay, &said, Font::MonoSmall, t.text3);
             tick += every;
         }
         for &m in &self.marks {
@@ -1999,5 +2069,22 @@ impl App {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grown;
+
+    /// Food is there from the first tick of a life, and an item that was
+    /// eaten grows back over eight ticks from when it returned.
+    #[test]
+    fn food_is_whole_at_birth_and_grows_after_it_returns() {
+        assert!((0..9).all(|tick| grown(true, 0, tick, 0.0) == 1.0));
+        assert_eq!((grown(true, 100, 100, 0.0), grown(true, 100, 104, 0.0), grown(true, 100, 120, 0.0)), (0.0, 0.5, 1.0));
+        // One that was bitten since is drawn by its bites and not by its age.
+        assert_eq!(grown(false, 100, 102, 0.0), 1.0);
+        // Its next return is still to come, or never comes.
+        assert_eq!(grown(true, u32::MAX, 5, 0.0), 1.0);
     }
 }

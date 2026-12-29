@@ -23,6 +23,12 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - New run lists every config, in a list of its own that scrolls, with a search. The up and down keys choose a config, `w` watches it live and Enter starts it. The wheel moves the panel under the mouse.
 - The list of runs says which folder it shows. Folders of more runs, such as studies, are listed with the number of runs in them and open with a click, and the path above the list leads back up. A link to a folder that is no longer there is marked as moved away.
 - The app shows what it has read as soon as it has it, and says what it is reading. Before, a finished run could say that it was starting. `em-view --sweep` refuses a name that is no sweep, and names those there are.
+- Food is drawn from the first tick of a life. Before, all of it grew in over the first eight ticks.
+- Nothing is cut off at 1440 pixels. The explanation of a sweep measure and the result of a comparison have lines of their own, long tooltips wrap, and the `em converge` command the grid asks for can be copied with a button.
+- The arrow keys move over the seeds of a run and the tiles of a sweep. Enter opens or chooses, and Space picks a tile for comparing. `?` shows its card in the instrument too.
+- The tile for alike behaviour leads with how many seeds choose, and is bare when none do. Before, it led with the agreement, which is 100% when every seed fails. The line a seed has to pass is marked on the dots.
+- The squares beside a sweep in the list of runs go in the order of its cells and are shaded from zero to the best cell, with the range beside them. Before, each strip was stretched from its own lowest cell to its highest.
+- The sidebar folds below 1100 pixels, plots go in one column where two do not fit, and the tabs of the grid wrap.
 
 ## 0.1.0, 19 December 2026
 

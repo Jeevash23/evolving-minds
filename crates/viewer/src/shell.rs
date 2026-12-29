@@ -95,6 +95,8 @@ enum Click {
     /// Start or stop comparing tiles of the sweep grid, and choose one.
     Compare,
     Pick(grid::Pick),
+    /// Put text on the clipboard.
+    Copy(String),
 }
 
 /// Parts of a screen that scroll on their own. The mouse wheel moves the
@@ -217,6 +219,8 @@ pub struct Shell {
     replay: Option<PathBuf>,
     /// Write intervention logs and remember the theme. Off for screenshots.
     pub logging: bool,
+    /// A screenshot was asked to rest the mouse somewhere (--hover).
+    pub pointing: bool,
     /// Where interventions are logged, if the user chose a place (--log).
     pub log_to: Option<PathBuf>,
     pub dark: bool,
@@ -281,6 +285,14 @@ pub struct Shell {
     can_undo: bool,
     /// "Empty trash" was pressed once, and when. It needs a second yes.
     armed: Option<f32>,
+    /// The seed of the Overview the keyboard is on, counting "all" as 0,
+    /// and the tile of the grid, as a place in `tiles`.
+    seed_at: usize,
+    tile_at: usize,
+    /// The tiles of the grid as last drawn, with the grid's top as 0.
+    tiles: Vec<grid::Target>,
+    /// Where the top of the grid is on screen, which moves as it scrolls.
+    grid_top: f32,
     /// The row the keyboard is on, and whether the keyboard is in use.
     cursor: usize,
     keyed: bool,
@@ -322,7 +334,7 @@ fn num(v: f64, digits: usize) -> String {
 }
 
 /// Break text into lines no wider than `width`.
-fn wrap(c: &Canvas, text: &str, font: Font, width: f32) -> Vec<String> {
+pub fn wrap(c: &Canvas, text: &str, font: Font, width: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split(' ') {
@@ -368,6 +380,7 @@ impl Shell {
             app: None,
             replay: None,
             logging: true,
+            pointing: false,
             log_to: None,
             dark: true,
             folded: None,
@@ -409,6 +422,10 @@ impl Shell {
             offer_undo: false,
             can_undo: false,
             armed: None,
+            seed_at: 0,
+            tile_at: 0,
+            tiles: Vec::new(),
+            grid_top: 0.0,
             cursor: 0,
             keyed: false,
             list: Vec::new(),
@@ -447,8 +464,9 @@ impl Shell {
         self.relabel.retain(|(d, l)| runs.iter().chain(open).any(|r| r.dir == *d && r.label != *l));
         self.gone.retain(|d| runs.iter().any(|r| r.dir == *d));
         s.want_run = self.run_dir.clone();
-        s.want_tree = (self.screen == Screen::Lineage).then(|| self.run_dir.clone().zip(self.tree_seed())).flatten();
+        // The run comes first, because it says which seed the tree is of.
         self.run = s.run.clone().filter(|r| Some(&r.dir) == self.run_dir.as_ref());
+        s.want_tree = (self.screen == Screen::Lineage).then(|| self.run_dir.clone().zip(self.tree_seed())).flatten();
         self.tree = s.tree.clone().filter(|t| Some(&t.dir) == self.run_dir.as_ref() && Some(t.seed) == self.tree_seed());
         s.want_sweep = self.sweep_name.clone().filter(|_| self.screen == Screen::Sweep);
         self.sweep = s.sweep.clone().filter(|w| Some(&w.name) == self.sweep_name.as_ref());
@@ -675,7 +693,12 @@ impl Shell {
                         continue;
                     }
                     seen.push(name);
-                    let cells: Vec<Arc<RunInfo>> = runs.iter().filter(|(x, xl)| !xl.pinned && x.sweep.as_ref().is_some_and(|s| s.0 == *name)).map(|(x, _)| x.clone()).collect();
+                    let mut cells: Vec<Arc<RunInfo>> = runs.iter().filter(|(x, xl)| !xl.pinned && x.sweep.as_ref().is_some_and(|s| s.0 == *name)).map(|(x, _)| x.clone()).collect();
+                    // In the order the sweep goes through them, as its strip
+                    // of squares has them, unless they are asked for by state.
+                    if sort != 2 {
+                        cells.sort_by_key(|x| x.sweep_at);
+                    }
                     let open = !q.is_empty() || self.open.contains(name);
                     out.push(Row::Group(name.clone(), cells.clone(), open));
                     if open {
@@ -717,7 +740,7 @@ impl Shell {
     }
 
     /// Press keys from a script, for screenshots: names such as enter, esc,
-    /// up, down and delete, or text to type (an underscore is a space).
+    /// up, down, left, right, space and delete, or text to type (an underscore is a space).
     pub fn script(&mut self, keys: &str) {
         for word in keys.split_whitespace() {
             match word {
@@ -725,6 +748,9 @@ impl Shell {
                 "esc" => self.key(Key::Esc, false, false),
                 "up" => self.key(Key::Up, false, false),
                 "down" => self.key(Key::Down, false, false),
+                "left" => self.key(Key::Left, false, false),
+                "right" => self.key(Key::Right, false, false),
+                "space" => self.key(Key::Char(' '), false, false),
                 "delete" => self.key(Key::Delete, false, false),
                 "backspace" => self.key(Key::Backspace, false, false),
                 _ => word.chars().for_each(|ch| self.key(Key::Char(if ch == '_' { ' ' } else { ch }), false, false)),
@@ -984,6 +1010,13 @@ impl Shell {
                 None => Err("no run open".into()),
             },
             Click::Plot | Click::TreeAt => self.open_nearest(),
+            Click::Copy(text) => {
+                // A screenshot has no window, and so no clipboard.
+                if self.logging {
+                    miniquad::window::clipboard_set(&text);
+                }
+                Ok("Copied. Paste it into a terminal".into())
+            }
             Click::Enlarge(k) => {
                 self.big = k;
                 self.pans[Pane::Plots as usize] = 0.0;
@@ -1286,14 +1319,15 @@ impl Shell {
             Key::PageDown if self.screen == Screen::Instrument => return self.step_replay(1),
             _ => {}
         }
+        let typing = self.screen == Screen::Instrument && self.app.as_ref().is_some_and(App::typing);
+        if matches!(key, Key::Char('?')) && !typing {
+            self.help = true;
+            return;
+        }
         if self.screen == Screen::Instrument {
             if let Some(app) = &mut self.app {
                 return app.key(key, shift, ctrl);
             }
-        }
-        if matches!(key, Key::Char('?')) {
-            self.help = true;
-            return;
         }
         if (self.screen == Screen::Runs && self.runs_key(key)) || (self.screen == Screen::Run && self.run_key(key)) || (self.screen == Screen::Sweep && self.sweep_key(key)) || (self.screen == Screen::Launch && self.launch_key(key)) {
             return;
@@ -1675,10 +1709,10 @@ impl Shell {
         c.t = Theme::blend(&DARK, &LIGHT, k);
         self.sync();
         let inst = self.screen == Screen::Instrument && self.app.is_some();
-        // The sidebar folds to icons beside the instrument, to give it room.
+        self.help |= self.app.as_mut().is_some_and(|a| std::mem::take(&mut a.want_help));
         // The sidebar keeps its shape on every screen. It folds only by hand
         // (the chevron, or Ctrl+B) or when the window is narrow.
-        let shut = w < 900.0 || self.folded.unwrap_or(false);
+        let shut = w < 900.0 || self.folded.unwrap_or(w < 1100.0);
         self.side = c.ease(id("side", 0), if shut { SIDE_SHUT } else { SIDE_OPEN }, 0.2).round();
         let cw = (w - self.side).max(320.0);
         self.hits.clear();
@@ -1915,24 +1949,46 @@ impl Shell {
     /// puts it away.
     fn draw_help(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let t = c.t;
-        let mut keys: Vec<(&str, &str)> = vec![("F1 to F5", "runs, run, instrument, lineage, new run"), ("F6", "light or dark"), ("F7", "fold the sidebar"), ("Esc", "back"), ("?", "this list")];
-        match self.screen {
-            Screen::Runs => keys.extend([("Up, Down", "move through the list"), ("Enter", "open a run, or unfold a sweep"), ("g", "a sweep on a grid over its axes"), ("/", "search"), ("s", "change the order"), ("r", "rename the run"), ("n", "write a note on it"), ("p", "pin it to the top, or unpin"), ("Delete", "move it to the trash, a whole sweep too"), ("u", "undo the last move to the trash"), ("t", "open the trash")]),
-            Screen::Run => keys.extend([("r, n, p", "rename, note, pin this run"), ("Delete", "move this run to the trash"), ("a", "add seeds, then + and - and Enter"), ("click a curve", "open the nearest replay")]),
-            Screen::Sweep => keys.extend([("m, 1 to 4", "what the tiles show: learners, index, foraging, progress"), ("c", "compare two tiles with a Fisher exact test"), ("click a tile", "open that cell's run. Esc comes back here"), ("Up, Down", "scroll"), ("Delete", "move the whole sweep to the trash")]),
-            _ => {}
+        let app: (&str, &[(&str, &str)]) = ("The app", &[("F1 to F5", "runs, run, instrument, lineage, new run"), ("F6", "light or dark"), ("Ctrl+B, F7", "fold the sidebar"), ("Esc", "back"), ("q", "quit")]);
+        let mut groups: Vec<(&str, &[(&str, &str)])> = match self.screen {
+            Screen::Runs => vec![("The list", &[("Up, Down", "move through it"), ("Enter", "open a run or a folder, or unfold a sweep"), ("g", "a sweep on a grid over its axes"), ("/", "search"), ("s", "change the order"), ("Esc", "up to the folder above")]), ("The run under the bar", &[("r", "rename it"), ("n", "write a note on it"), ("p", "pin it to the top, or unpin"), ("Delete", "move it to the trash, a whole sweep too"), ("u", "undo the last move to the trash"), ("t", "open the trash")])],
+            Screen::Run => vec![("The run", &[("Up, Down", "move through the seeds"), ("Enter", "choose that seed, or all of them"), ("click a curve", "open the nearest replay"), ("click a title", "show that plot large, and back"), ("r, n, p", "rename, note, pin this run"), ("Delete", "move this run to the trash"), ("a", "add seeds, then + and - and Enter")])],
+            Screen::Sweep => vec![("The grid", &[("arrows", "move over the tiles"), ("Enter", "open the run of that tile"), ("Space", "choose it for comparing"), ("c", "compare two tiles, by a Fisher exact test"), ("m, 1 to 7", "what the tiles show"), ("v", "which verdict on choosing leads"), ("PgUp, PgDn", "scroll"), ("Delete", "move the whole sweep to the trash")])],
+            Screen::Launch => vec![("Configs", &[("Up, Down", "choose a config"), ("/", "search"), ("Enter", "start it in the background"), ("w", "watch it live, saving nothing"), ("PgUp, PgDn", "scroll the file")])],
+            Screen::Lineage => vec![("The tree", &[("point at it", "light up a line back to its founder"), ("click", "open that creature in the nearest replay")])],
+            Screen::Instrument => crate::app::HELP.to_vec(),
+        };
+        groups.push(app);
+        // One column of groups, or two when they would be too tall.
+        let row = 24.0;
+        let tall = |g: &[(&str, &[(&str, &str)])]| g.iter().map(|g| 38.0 + g.1.len() as f32 * row).sum::<f32>();
+        let all = tall(&groups);
+        let mut split = groups.len();
+        if all > 420.0 {
+            // Where the two columns come out most alike.
+            split = (1..groups.len()).min_by(|&a, &b| (tall(&groups[..a]) - all * 0.5).abs().total_cmp(&(tall(&groups[..b]) - all * 0.5).abs())).unwrap_or(split);
         }
-        let (bw, row) = (460.0_f32.min(w - 40.0), 26.0);
-        let bh = 64.0 + keys.len() as f32 * row;
-        let (bx, by) = (((w - bw) * 0.5).round(), ((h - bh) * 0.5).round());
+        let columns = if split < groups.len() { vec![&groups[..split], &groups[split..]] } else { vec![&groups[..]] };
+        let cw = 410.0_f32.min((w - 40.0) / columns.len() as f32);
+        let bw = cw * columns.len() as f32;
+        let bh = columns.iter().map(|g| tall(g)).fold(0.0, f32::max) + 28.0;
+        let (bx, by) = (((w - bw) * 0.5).round(), ((h - bh) * 0.5).max(8.0).round());
         c.rect(0.0, 0.0, w, h, alpha(rgb(0x000000), 0.38));
         c.round(bx, by, bw, bh, RADIUS, t.surface);
         c.outline(bx, by, bw, bh, RADIUS, 1.0, t.text);
-        c.label(bx + 24.0, by + 18.0, "KEYS", Font::MonoSmall, t.text3);
-        for (i, (key, what)) in keys.iter().enumerate() {
-            let y = by + 52.0 + i as f32 * row;
-            c.label(bx + 24.0, y, key, Font::Mono, t.text);
-            c.label(bx + 150.0, y, &c.fit(what, Font::Ui, bw - 174.0), Font::Ui, t.text2);
+        for (k, column) in columns.iter().enumerate() {
+            let x = bx + 24.0 + k as f32 * cw;
+            let mut y = by + 20.0;
+            for (name, keys) in column.iter() {
+                c.label(x, y, name, Font::UiBold, t.text);
+                y += row + 2.0;
+                for (key, what) in keys.iter() {
+                    c.label(x, y, key, Font::Mono, t.text);
+                    c.label(x + 112.0, y, &c.fit(what, Font::Ui, cw - 136.0), Font::Ui, t.text2);
+                    y += row;
+                }
+                y += 12.0;
+            }
         }
     }
 
@@ -1946,19 +2002,26 @@ impl Shell {
             self.tip_time = 0.0;
         }
         self.tip_time += c.dt;
-        // It appears after the mouse has rested a moment.
-        let k = ((self.tip_time - 0.45) / 0.12).clamp(0.0, 1.0);
+        // It appears after the mouse has rested a moment. A screenshot shows
+        // it at once, if it was asked to point at something.
+        let k = if c.dt <= 0.0 { self.pointing as u8 as f32 } else { ((self.tip_time - 0.45) / 0.12).clamp(0.0, 1.0) };
         if k <= 0.0 {
             c.moving = true;
             return;
         }
         let t = c.t;
-        let bw = c.measure(&text, Font::UiSmall) + 20.0;
-        let bx = (self.mouse.0 + 14.0).min(w - bw - 8.0);
-        let by = (self.mouse.1 + 20.0).min(h - 36.0);
+        // Long ones go on several lines, and all of it stays in the window.
+        let lines = wrap(c, &text, Font::UiSmall, 420.0f32.min(w - 36.0));
+        let bw = lines.iter().map(|l| c.measure(l, Font::UiSmall)).fold(0.0, f32::max) + 20.0;
+        let bh = lines.len() as f32 * 17.0 + 9.0;
+        let bx = (self.mouse.0 + 14.0).min(w - bw - 8.0).max(8.0);
+        // Under the mouse, or above it where there is no room under it.
+        let by = if self.mouse.1 + 20.0 + bh > h - 8.0 { (self.mouse.1 - bh - 10.0).max(8.0) } else { self.mouse.1 + 20.0 };
         c.opacity = k;
-        c.round(bx, by, bw, 26.0, 2.0, t.text);
-        c.label(bx + 10.0, by + (26.0 - c.ch) * 0.5, &text, Font::UiSmall, t.bg);
+        c.round(bx, by, bw, bh, 2.0, t.text);
+        for (i, line) in lines.iter().enumerate() {
+            c.label(bx + 10.0, by + 5.0 + i as f32 * 17.0, line, Font::UiSmall, t.bg);
+        }
         c.opacity = 1.0;
     }
 
@@ -2189,7 +2252,7 @@ impl Shell {
     }
 
     /// One sweep as a row: its name, how far its cells are, and a strip of
-    /// squares, one for each cell, darker where foraging is better.
+    /// squares, one for each cell, stronger where foraging is better.
     #[allow(clippy::too_many_arguments)]
     fn row_group(&mut self, c: &mut Canvas, r: Rect, name: &str, cells: &[Arc<RunInfo>], open: bool, cur: bool) {
         let t = c.t;
@@ -2212,27 +2275,35 @@ impl Shell {
             what += &format!(" · {busy} at work");
         }
         c.label(r.x + 42.0, r.y + 31.0, &c.fit(&what, Font::UiSmall, name_w - 50.0), Font::UiSmall, t.text3);
-        // One square for each cell.
-        let vals: Vec<Option<f64>> = cells.iter().map(|x| foraging(x)).collect();
-        let known: Vec<f64> = vals.iter().flatten().copied().collect();
-        let (lo, hi) = (known.iter().copied().fold(f64::INFINITY, f64::min), known.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        // One square for each cell, in the order the sweep goes through
+        // them. Its strength runs from zero to the best cell, so cells that
+        // are alike look alike. A cell at or below zero is hollow.
+        let mut order: Vec<&Arc<RunInfo>> = cells.iter().collect();
+        order.sort_by_key(|x| x.sweep_at);
+        let vals: Vec<Option<f64>> = order.iter().map(|x| foraging(x)).collect();
+        let known = || vals.iter().flatten().copied();
+        let (lo, hi) = (known().fold(f64::INFINITY, f64::min), known().fold(f64::NEG_INFINITY, f64::max));
         let room = if wide { r.w * 0.30 } else { r.w - name_w - 110.0 };
         let sq = ((room / cells.len().max(1) as f32) - 3.0).clamp(3.0, 16.0);
         let sx = r.x + name_w;
+        let mx = self.mouse.0 - self.side;
         for (j, v) in vals.iter().enumerate() {
-            let col = match v {
-                Some(v) => mix(mix(t.surface, t.text3, 0.25), t.text, if hi > lo { ((v - lo) / (hi - lo)) as f32 } else { 0.6 }),
-                None => mix(t.surface, t.text3, 0.12),
-            };
-            c.rect(sx + j as f32 * (sq + 3.0), r.y + (r.h - sq) * 0.5, sq, sq, col);
-        }
-        if hot && self.mouse.0 - self.side >= sx && self.mouse.0 - self.side < sx + cells.len() as f32 * (sq + 3.0) {
-            self.hint(id(name, 11), "One square for each cell. Stronger colour means better foraging");
+            let (qx, qy) = (sx + j as f32 * (sq + 3.0), r.y + (r.h - sq) * 0.5);
+            match v {
+                Some(v) if *v > 0.0 => c.rect(qx, qy, sq, sq, mix(mix(t.surface, t.text3, 0.10), t.text, (v / hi) as f32)),
+                Some(_) => c.outline(qx, qy, sq, sq, 0.0, 1.0, t.text3),
+                None => c.rect(qx, qy, sq, sq, mix(t.surface, t.text3, 0.12)),
+            }
+            if hot && mx >= qx && mx < qx + sq + 3.0 {
+                let what = order[j].sweep.as_ref().map_or("", |s| s.1.as_str());
+                let value = v.map_or("nothing logged yet".to_string(), |v| format!("foraging {}", num(v, 2)));
+                self.hint(id(name, 1000 + j as u64), &format!("{what}  ·  {value}. One square for each cell, from pale at zero to dark at the best. Hollow is zero or less"));
+            }
         }
         if wide && hi.is_finite() {
             let bx = sx + room + 36.0;
-            c.label(bx, r.y + 10.0, "Best foraging", Font::UiSmall, t.text3);
-            c.text(bx, r.y + 30.0, &num(hi, 2), t.text);
+            c.label(bx, r.y + 10.0, "Foraging", Font::UiSmall, t.text3);
+            c.text(bx, r.y + 30.0, &if hi > lo { format!("{} to {}", num(lo, 2), num(hi, 2)) } else { num(hi, 2) }, t.text);
         }
         self.hits.push((r, Click::Group(name.to_string())));
         if hot || cur {

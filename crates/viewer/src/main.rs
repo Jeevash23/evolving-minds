@@ -35,7 +35,8 @@ Options
   --log FILE             where interventions are logged (default: next to the replay)
   --do \"CMD; CMD\"        run instrument commands first, e.g. \"goto 150; select best; unit 1 3; knockout\"
   --screenshot FILE.png  draw one frame to a PNG without opening a window, then exit
-  --keys \"down r\"        with --screenshot: press these keys first (enter esc up down delete, or text)
+  --keys \"down r\"        with --screenshot: press these keys first (enter esc up down left right space
+                         delete, or text)
   --click \"X,Y X,Y\"      with --screenshot: click these points first, after any --keys
   --size WxH             window or screenshot size in pixels (default 1600x900)
   --theme light|dark     colours to use (default: the theme chosen last time)
@@ -46,7 +47,11 @@ Screens
 
 Runs
   up/down move   enter open   / search   s order   r rename   n note   p pin
-  delete move to the trash   u undo   t the trash   ? all keys
+  delete move to the trash   u undo   t the trash   esc the folder above   ? all keys
+
+Run            up/down move over the seeds   enter choose one   click a title to enlarge a plot
+Sweep grid     arrows move over the tiles   enter open   space choose for comparing
+New run        up/down choose a config   / search   enter start   w watch live
 
 Instrument keys
   space play/pause   left/right step (shift 10, ctrl 100)   home/end   [ ] speed
@@ -54,7 +59,7 @@ Instrument keys
   k knock out or restore the unit   f drop food at the mouse   1-4 food cue
   m bookmark   , . previous/next bookmark   n next generation   c clear interventions
   pgup/pgdn previous/next replay    : or / or ctrl+p   command palette
-  r rays   t trail   l lineage/energy colour   q quit
+  r rays   t trail   l lineage/energy colour   ? all keys   q quit
 ";
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -269,6 +274,7 @@ fn main() {
             }
             if let Some(at) = opt("--hover") {
                 let (x, y) = at.split_once(',').unwrap_or_else(|| fail("--hover wants X,Y"));
+                shell.pointing = true;
                 shell.mouse_move(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
             }
             // Drawn at twice the size and averaged down, for smooth edges.

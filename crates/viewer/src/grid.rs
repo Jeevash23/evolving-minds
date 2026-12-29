@@ -17,7 +17,7 @@ pub(super) const MEASURES: [(&str, &str); 7] = [
     ("Foraging", "Mean net energy from food per creature, over each seed's last five generations. A dot is one seed"),
     ("Progress", "Generations done, of those asked for, over all the seeds of a cell, and how many seeds are finished"),
     // How alike the seeds of a cell ended, read from an em converge reply.
-    ("Alike: behaviour", "Pairs of seeds of a cell that end with the same verdict in the home test, chooser or not, from em converge. A dot is one seed, at its share of approaches to good food. The stricter verdict leads, a share above 0.6, with the count by the old line of 0.5 beside it. v leads with the old one"),
+    ("Alike: behaviour", "Seeds of a cell that choose by the good cue in the home test, and how many pairs of seeds share a verdict, from em converge. A dot is one seed, at its share of approaches to good food, and a seed right of the line chooses. The stricter verdict leads, a share above 0.6, with the count by the old line of 0.5 under it. v leads with the old one"),
     ("Alike: parts", "Pairs of seeds of a cell that need the same parts of the brain for what they do, from em converge. The small number is how many such solutions the seeds divide into"),
     ("Alike: wiring", "Convergence index of born wiring over the pairs of seeds of a cell, from em converge. 1 is the same wiring and 0 is no closer than two random starts"),
 ];
@@ -35,6 +35,8 @@ const BLOCK_GAP: f32 = 40.0;
 struct Reading {
     big: String,
     small: String,
+    /// A second line under those two, where a tile has room for one.
+    more: String,
     /// The number a tile is coloured by, before it is put on the sweep's
     /// scale. None when there is nothing to show yet.
     value: Option<f64>,
@@ -76,15 +78,53 @@ fn seeds_text(n: usize) -> String {
     if n == 1 { "1 seed".to_string() } else { format!("{n} seeds") }
 }
 
+/// The dots of a tile: a value for each seed, the ends of the scale, and
+/// the line a seed has to pass to count, if there is one. On the learning
+/// index zero is marked too, and seeds that learn the wrong way round.
+#[derive(Clone, Copy)]
+struct Strip<'a> {
+    values: &'a [f64],
+    ends: (f64, f64),
+    line: Option<f64>,
+    index: bool,
+}
+
+/// A tile the keyboard can go to: where it is, from the top of the grid,
+/// and what Enter and Space do there.
+pub(super) struct Target {
+    at: Rect,
+    click: Option<Click>,
+    pick: Option<Pick>,
+    total: bool,
+}
+
+/// The tile next to `from` in a direction: the nearest one that lies that
+/// way, with a step aside counted as three steps ahead.
+fn beside(tiles: &[Rect], from: usize, dir: (f32, f32)) -> Option<usize> {
+    let mid = |r: &Rect| (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let (x, y) = mid(tiles.get(from)?);
+    let cost = |r: &Rect| {
+        let (dx, dy) = (mid(r).0 - x, mid(r).1 - y);
+        let ahead = dx * dir.0 + dy * dir.1;
+        let aside = (dx * dir.1 - dy * dir.0).abs();
+        (ahead > 4.0).then_some(ahead + 3.0 * aside)
+    };
+    tiles.iter().enumerate().filter_map(|(i, r)| cost(r).map(|c| (c, i))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+}
+
+/// A path as one word for a shell.
+fn quoted(p: &Path) -> String {
+    let s = p.display().to_string();
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c)) { s } else { format!("'{}'", s.replace('\'', "'\\''")) }
+}
+
 /// How one tile is drawn.
 struct Tile<'a> {
     reading: &'a Reading,
     /// Strength of the fill, 0 to 1. None draws an open tile, for totals.
     heat: Option<f32>,
-    /// One dot per seed: the values, the ends of the scale, and whether
-    /// the scale is the learning index (which marks zero and colours
-    /// learners).
-    strip: Option<(&'a [f64], f64, f64, bool)>,
+    /// One dot per seed.
+    strip: Option<Strip<'a>>,
     /// A progress bar instead of dots.
     bar: Option<f32>,
     /// The cell is not finished: how far it is, and whether it is at work.
@@ -125,8 +165,47 @@ impl Shell {
                 Some(name) => self.act(Click::TrashSweep(name)),
                 None => return false,
             },
-            Key::Up => self.scroll = (self.scroll - 84.0).max(0.0),
-            Key::Down => self.scroll += 84.0,
+            Key::PageUp => self.scroll = (self.scroll - self.view_h * 0.8).max(0.0),
+            Key::PageDown => self.scroll += self.view_h * 0.8,
+            Key::Up | Key::Down | Key::Left | Key::Right => {
+                // Pools of cells can be reached only while comparing. There
+                // is nothing else to do with one.
+                let open: Vec<usize> = (0..self.tiles.len()).filter(|&i| self.compare || !self.tiles[i].total).collect();
+                let rects: Vec<Rect> = open.iter().map(|&i| self.tiles[i].at).collect();
+                let at = open.iter().position(|&i| i == self.tile_at);
+                let dir = match key {
+                    Key::Up => (0.0, -1.0),
+                    Key::Down => (0.0, 1.0),
+                    Key::Left => (-1.0, 0.0),
+                    _ => (1.0, 0.0),
+                };
+                let to = match at {
+                    // The first press shows where the keyboard is.
+                    Some(k) if self.keyed => beside(&rects, k, dir).unwrap_or(k),
+                    Some(k) => k,
+                    None => 0,
+                };
+                let Some(&tile) = open.get(to) else { return true };
+                self.tile_at = tile;
+                self.keyed = true;
+                let r = self.tiles[tile].at;
+                self.scroll = self.scroll.min(r.y - 48.0).max(r.y + r.h + 8.0 - self.view_h).max(0.0);
+            }
+            Key::Enter | Key::Char(' ') if self.keyed => {
+                let Some(tile) = self.tiles.get(self.tile_at) else { return false };
+                let (click, pick) = (tile.click.clone(), tile.pick.clone());
+                if self.compare || matches!(key, Key::Char(' ')) {
+                    match pick.filter(|p| p.seeds > 0) {
+                        Some(p) => {
+                            self.compare = true;
+                            self.act(Click::Pick(p));
+                        }
+                        None => self.say("There is nothing to count in that tile"),
+                    }
+                } else if let Some(click) = click {
+                    self.act(click);
+                }
+            }
             _ => return false,
         }
         true
@@ -201,7 +280,7 @@ impl Shell {
 
     /// What a set of cells says on a measure, with their seeds pooled.
     fn reading(&self, measure: usize, cells: &[&SweepCell]) -> Reading {
-        let nothing = |small: &str| Reading { big: "--".into(), small: small.into(), value: None };
+        let nothing = |small: &str| Reading { big: "--".into(), small: small.into(), more: String::new(), value: None };
         if measure >= ALIKE {
             // em converge compares the seeds inside one cell, so a pool of
             // cells has no number of its own.
@@ -213,13 +292,19 @@ impl Shell {
                 4 => {
                     // Both verdicts from the seeds' own shares. The lead
                     // one is large and the other is beside it.
-                    let (lead, other, name) = if self.old_verdict { (HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, "strict") } else { (HOME_CUE_SHARE_STRICT, HOME_CUE_SHARE, "old") };
+                    let (lead, other, name) = if self.old_verdict { (HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, "strict line") } else { (HOME_CUE_SHARE_STRICT, HOME_CUE_SHARE, "old line") };
                     let ((k, agree), (k_other, _)) = (a.by_line(lead), a.by_line(other));
                     let n = if a.shares.is_empty() { a.populations } else { a.shares.len() as u64 };
-                    Reading { big: pct(agree), small: format!("{k} of {n} choose · {k_other} {name}"), value: (!agree.is_nan()).then_some(agree) }
+                    // Seeds that all fail the test agree too, so how many
+                    // choose comes first.
+                    let big = if k == 0 { "None".to_string() } else { k.to_string() };
+                    Reading { big, small: format!("of {n} choose"), more: format!("{} of pairs agree · {name} {k_other}", pct(agree)), value: (n > 0).then_some(k as f64 / n as f64) }
                 }
-                5 => Reading { big: pct(a.solution_agreement), small: format!("{} solutions", num(a.solutions, 1)), value: (!a.solution_agreement.is_nan()).then_some(a.solution_agreement) },
-                _ => Reading { big: if a.wiring.is_nan() { "--".into() } else { num(a.wiring, 3) }, small: format!("distance {}", num(a.wiring_distance, 2)), value: (!a.wiring.is_nan()).then_some(a.wiring) },
+                5 => {
+                    let none = a.by_line(self.lead_line()).0 == 0;
+                    Reading { big: pct(a.solution_agreement), small: format!("{} {}", num(a.solutions, 1), if a.solutions == 1.0 { "solution" } else { "solutions" }), more: if none { "none choose".into() } else { String::new() }, value: (!a.solution_agreement.is_nan()).then_some(a.solution_agreement) }
+                }
+                _ => Reading { more: String::new(), big: if a.wiring.is_nan() { "--".into() } else { num(a.wiring, 3) }, small: format!("distance {}", num(a.wiring_distance, 2)), value: (!a.wiring.is_nan()).then_some(a.wiring) },
             };
         }
         let started = cells.iter().any(|c| c.seeds > 0);
@@ -239,7 +324,7 @@ impl Shell {
             if want == 0 {
                 return nothing("not started");
             }
-            return Reading { big: format!("{}%", done * 100 / want), small: format!("{complete} of {total} seeds"), value: Some(done as f64 / want as f64) };
+            return Reading { big: format!("{}%", done * 100 / want), small: format!("{complete} of {total} seeds"), more: String::new(), value: Some(done as f64 / want as f64) };
         }
         let index: Vec<f64> = cells.iter().flat_map(|c| c.index.iter().copied()).collect();
         let n = index.len();
@@ -254,16 +339,16 @@ impl Shell {
                 let learners = index.iter().filter(|&&x| x > LEARNER_INDEX).count();
                 let wrong = index.iter().filter(|&&x| x < -LEARNER_INDEX).count();
                 let small = if wrong > 0 { format!("of {n} · {wrong} wrong way") } else { format!("of {n}") };
-                Reading { big: learners.to_string(), small, value: Some(learners as f64 / n as f64) }
+                Reading { big: learners.to_string(), small, more: String::new(), value: Some(learners as f64 / n as f64) }
             }
             1 => {
                 let m = mean(&index).unwrap_or(0.0);
-                Reading { big: num(m, 3), small: seeds_text(n), value: Some(m) }
+                Reading { big: num(m, 3), small: seeds_text(n), more: String::new(), value: Some(m) }
             }
             _ => {
                 let forage: Vec<f64> = cells.iter().flat_map(|c| c.foraging.iter().copied()).collect();
                 let m = mean(&forage).unwrap_or(0.0);
-                Reading { big: num(m, 2), small: seeds_text(n), value: Some(m) }
+                Reading { big: num(m, 2), small: seeds_text(n), more: String::new(), value: Some(m) }
             }
         }
     }
@@ -309,19 +394,26 @@ impl Shell {
         let t = c.t;
         let hot = self.hot(r);
         // While comparing, a click chooses the tile instead of opening it.
+        let focus = self.keyed && self.tile_at == self.tiles.len();
+        self.tiles.push(Target { at: Rect { y: r.y - self.grid_top, ..r }, click: tile.click.clone(), pick: tile.pick.clone(), total: tile.heat.is_none() });
         let pick = tile.pick.filter(|p| self.compare && p.seeds > 0);
         let click = if self.compare { pick.clone().map(Click::Pick) } else { tile.click };
         let chosen = self.picks.iter().position(|p| pick.as_ref().is_some_and(|q| q.key == p.key));
         let k = c.anim(tile.key, if hot && click.is_some() { 1.0 } else { 0.0 });
         let known = tile.reading.value.is_some();
         match tile.heat {
-            Some(x) if known => c.rect(r.x, r.y, r.w, r.h, mix(t.surface, t.text3, 0.04 + 0.40 * x)),
+            // Nothing at all to fill in: nobody does what the tile counts.
+            Some(x) if known && x >= 0.0 => c.rect(r.x, r.y, r.w, r.h, mix(t.surface, t.text3, 0.04 + 0.40 * x)),
             Some(_) => c.rect(r.x, r.y, r.w, r.h, t.surface),
             None => {}
         }
         let edge = if tile.heat.is_some() { mix(t.border, t.text2, k) } else { mix(alpha(t.border, 0.7), t.text3, k) };
         c.outline(r.x, r.y, r.w, r.h, 0.0, 1.0 + 0.5 * k, edge);
         let total = tile.heat.is_none();
+        if focus {
+            // Where the keyboard is: a ring in ink, a step outside the tile.
+            c.outline(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0, RADIUS, 2.0, t.text);
+        }
         if let Some(i) = chosen {
             // A or B, on a ring in the colour of the thing under study.
             c.outline(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, 0.0, 2.0, t.mark);
@@ -341,24 +433,29 @@ impl Shell {
             let small = c.fit(said, Font::UiSmall, room);
             c.label(e + 7.0, if total { top + 1.0 } else { top + 7.0 }, &small, Font::UiSmall, if total { t.text3 } else { t.text2 });
         }
-        let (x0, x1, y) = (r.x + 12.0, r.x + r.w - 12.0, r.y + r.h - 17.0);
-        if let Some((values, lo, hi, index)) = tile.strip {
+        if !total && !tile.reading.more.is_empty() {
+            // A narrow tile keeps the first of the two things said.
+            let whole = tile.reading.more.as_str();
+            let said = if c.measure(whole, Font::UiSmall) <= r.w - 20.0 { whole } else { whole.split(" · ").next().unwrap_or("") };
+            c.label(r.x + 12.0, r.y + 37.0, &c.fit(said, Font::UiSmall, r.w - 20.0), Font::UiSmall, t.text2);
+        }
+        let (x0, x1, y) = (r.x + 12.0, r.x + r.w - 12.0, r.y + r.h - 15.0);
+        if let Some(Strip { values, ends: (lo, hi), line, index }) = tile.strip {
             let px = |v: f64| x0 + ((v - lo) / (hi - lo).max(1e-12)).clamp(0.0, 1.0) as f32 * (x1 - x0);
             c.line((x0, y), (x1, y), 1.0, alpha(t.text3, 0.35));
             if index {
-                // Zero, and the line a seed has to pass to count as a learner.
                 c.line((px(0.0), y - 5.0), (px(0.0), y + 5.0), 1.0, alpha(t.text3, 0.7));
-                c.line((px(LEARNER_INDEX), y - 3.0), (px(LEARNER_INDEX), y + 3.0), 1.0, alpha(t.text3, 0.5));
+            }
+            if let Some(line) = line {
+                let k = if index { 3.0 } else { 6.0 };
+                c.line((px(line), y - k), (px(line), y + k), 1.0, alpha(t.text3, if index { 0.5 } else { 0.9 }));
             }
             for &v in values {
-                let col = if !index {
-                    alpha(t.text2, 0.7)
-                } else if v > LEARNER_INDEX {
-                    t.text
-                } else if v < -LEARNER_INDEX {
-                    t.warning
-                } else {
-                    alpha(t.text3, 0.75)
+                let col = match line {
+                    None => alpha(t.text2, 0.7),
+                    Some(line) if v > line => t.text,
+                    Some(line) if index && v < -line => t.warning,
+                    Some(_) => alpha(t.text3, 0.75),
                 };
                 c.disc(px(v), y, 2.3, col);
             }
@@ -429,11 +526,14 @@ impl Shell {
 
         // The measure, and what it means.
         let m = (self.measure as usize).min(MEASURES.len() - 1);
-        let widths: Vec<f32> = MEASURES.iter().map(|n| c.measure(n.0, Font::UiSmall) + 24.0).collect();
-        let seg = widths.iter().sum::<f32>() + 6.0;
-        let mut x = PAD + 3.0;
+        // They go on in a second row where the window is narrow.
+        let (mut x, mut ty) = (PAD + 3.0, top);
         for (k, (label, _)) in MEASURES.iter().enumerate() {
-            let r = Rect { x, y: top + 3.0, w: widths[k], h: CONTROL - 6.0 };
+            let wide = c.measure(label, Font::UiSmall) + 24.0;
+            if x + wide > PAD + full && x > PAD + 3.0 {
+                (x, ty) = (PAD + 3.0, ty + CONTROL);
+            }
+            let r = Rect { x, y: ty + 3.0, w: wide, h: CONTROL - 6.0 };
             let on = c.anim(id("measure", k as u64), if m == k { 1.0 } else { 0.0 });
             let hot = c.anim(id("measurehot", k as u64), if self.hot(r) { 1.0 } else { 0.0 });
             if on > 0.02 {
@@ -444,31 +544,50 @@ impl Shell {
             if self.hot(r) {
                 self.hint(id("measuretip", k as u64), &format!("{}  ({})", MEASURES[k].1, k + 1));
             }
-            x += widths[k];
+            x += wide;
         }
-        let cx = PAD + seg + 12.0;
-        let after = self.button(c, cx, top, None, "Compare", Click::Compare, if self.compare { Kind::Primary } else { Kind::Secondary }, true);
-        if self.hot(Rect { x: cx, y: top, w: after - cx, h: CONTROL }) {
+        let bw = c.measure("Compare", Font::UiBold) + 30.0;
+        if x + 12.0 + bw > PAD + full {
+            (x, ty) = (PAD - 12.0, ty + CONTROL + 4.0);
+        }
+        let cx = x + 12.0;
+        self.button(c, cx, ty, Some(bw), "Compare", Click::Compare, if self.compare { Kind::Primary } else { Kind::Secondary }, true);
+        if self.hot(Rect { x: cx, y: ty, w: bw, h: CONTROL }) {
             self.hint(id("compare", m as u64), &format!("Choose two tiles and test their counts of {} against each other  (c)", self.compared_name(m)));
         }
-        let (line, result) = if self.compare {
-            self.comparison()
+        // Under them, on lines of its own: the comparison, or what the
+        // tiles show, or the command that makes what is missing.
+        let sweep_json = data::sweep_file(&self.root, &sw.name);
+        let command = |more: &str| format!("em converge {} --summary{more} --out {}", quoted(sweep_json.strip_prefix(&self.root).unwrap_or(&sweep_json)), quoted(sw.converge_wanted.strip_prefix(&self.root).unwrap_or(&sw.converge_wanted)));
+        let (line, strong, command) = if self.compare {
+            let (line, result) = self.comparison();
+            (line, result, None)
         } else if m >= ALIKE && sw.converge.is_none() {
-            // Nothing to show yet. Say how to make the reply.
-            (format!("No reply yet. Run: em converge runs/{}.sweep.json --summary --out {}", sw.name, sw.converge_wanted.strip_prefix(&self.root).unwrap_or(&sw.converge_wanted).display()), false)
+            (format!("{}. There is no reply of em converge for this sweep yet. This makes one, in {}.", MEASURES[m].1, Self::tidy(&self.root)), false, Some(command("")))
         } else if m == 5 && sw.cells.iter().filter_map(|c| c.alike.as_ref()).any(|a| a.by_old_rule != self.old_verdict) {
             // Solutions are counted by the rule the reply was made with.
-            // Kept short, so that the command is not cut off.
             let (made, other, wanted) = if self.old_verdict { ("the stricter", "the old", " --verdict old") } else { ("the old", "the stricter", "") };
-            (format!("Counted by {made} verdict. For {other}: em converge runs/{}.sweep.json --summary{wanted} --out FILE", sw.name), false)
+            (format!("{}. This reply was counted by {made} verdict. This makes one by {other} verdict, in its place.", MEASURES[m].1), false, Some(command(wanted)))
         } else {
-            (MEASURES[m].1.to_string(), false)
+            (format!("{}.", MEASURES[m].1), false, None)
         };
-        let said = c.fit(&line, if result { Font::Ui } else { Font::UiSmall }, w - PAD - after - 16.0);
-        c.label(after + 16.0, top + (CONTROL - c.ch) * 0.5, &said, if result { Font::Ui } else { Font::UiSmall }, if result { t.text } else { t.text3 });
-        // A line that did not fit can be read whole by resting on it.
-        if said != line && self.hot(Rect { x: after + 16.0, y: top, w: w - PAD - after - 16.0, h: CONTROL }) {
-            self.hint(id("measureline", m as u64), &line);
+        let mut y = ty + CONTROL + 12.0;
+        let (font, ink) = if strong { (Font::Ui, t.text) } else { (Font::UiSmall, t.text2) };
+        for said in wrap(c, &line, font, full - 8.0) {
+            c.label(PAD, y, &said, font, ink);
+            y += 18.0;
+        }
+        if let Some(command) = command {
+            // The command is set whole, so that it can be read and copied.
+            let copy = c.measure("Copy", Font::UiBold) + 30.0;
+            let lines = wrap(c, &command, Font::Mono, full - copy - 40.0);
+            let bh = (lines.len() as f32 * 18.0 + 14.0).max(CONTROL + 8.0);
+            c.rect(PAD, y + 6.0, full, bh, t.well);
+            for (i, said) in lines.iter().enumerate() {
+                c.text(PAD + 14.0, y + 6.0 + (bh - lines.len() as f32 * 18.0) * 0.5 + i as f32 * 18.0, said, t.text);
+            }
+            self.button(c, PAD + full - copy - 4.0, y + 6.0 + (bh - CONTROL) * 0.5, Some(copy), "Copy", Click::Copy(command), Kind::Secondary, true);
+            y += bh + 8.0;
         }
 
         // Every cell on its own, to set the scale of the colours.
@@ -477,11 +596,14 @@ impl Shell {
         let (vmin, vmax) = (values.iter().copied().fold(f64::INFINITY, f64::min), values.iter().copied().fold(f64::NEG_INFINITY, f64::max));
         let (lo, hi) = match m {
             0 => (0.0, vmax.max(0.0)),
-            // Shares of pairs and of work done run from none to all.
+            // Shares of seeds, of pairs and of work done run from none to all.
             3 | 4 | 5 => (0.0, 1.0),
             6 => (vmin.min(0.0), vmax.max(0.05)),
             _ => (vmin, vmax),
         };
+        // On the measures of the home test a tile where none choose is bare.
+        let lead = self.lead_line();
+        let bare = |cell: &SweepCell| m == 4 && cell.alike.as_ref().is_some_and(|a| a.by_line(lead).0 == 0);
         let heat = |v: Option<f64>| v.map_or(0.0, |v| if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 } else if m == 0 { 0.0 } else { 0.5 });
         // The scale of the dots: the same for every tile of the sweep.
         fn dots_of(cell: &SweepCell, m: usize) -> &[f64] {
@@ -529,22 +651,28 @@ impl Shell {
         let block_h = title_h + head_h + rows as f32 * (TILE_H + TILE_GAP) - TILE_GAP + if totals { 6.0 + TILE_GAP + TOTAL_H } else { 0.0 };
         let lines = blocks.len().div_ceil(per_row);
 
-        let (lt, lb) = (top + CONTROL + 22.0, h - 12.0);
+        let (lt, lb) = (y + 14.0, h - 12.0);
         let content = lines as f32 * (block_h + BLOCK_GAP) - BLOCK_GAP;
         let view = (lb - lt).max(40.0);
+        self.view_h = view;
         self.scroll = self.scroll.clamp(0.0, (content - view).max(0.0));
         let at = c.ease(id("gridscroll", 0), self.scroll, 0.14).round();
         self.scrollbar(c, w - 12.0, lt, view, self.scroll as usize, view as usize, content as usize);
         c.clip(0.0, lt, w, view);
         self.view = (lt, lb);
         let from = self.hits.len();
+        self.tiles.clear();
+        self.grid_top = lt - at;
+        // The line a seed has to pass, marked on its dots.
+        let pass = match m {
+            0 | 1 => Some(LEARNER_INDEX),
+            4 => Some(lead),
+            _ => None,
+        };
         let find = |place: &[usize]| sw.cells.iter().position(|cell| cell.at == place);
         for (b, outer_at) in blocks.iter().enumerate() {
             let bx = PAD + (b % per_row) as f32 * (block_w + BLOCK_GAP);
             let mut y = lt + (b / per_row) as f32 * (block_h + BLOCK_GAP) - at;
-            if y > lb || y + block_h < lt {
-                continue;
-            }
             let said: Vec<String> = outer_at.iter().enumerate().map(|(a, &v)| format!("{} {}", axes[a].0, axes[a].1[v])).collect();
             if outer > 0 {
                 c.label(bx, y + 4.0, &c.fit(&said.join("  ·  "), Font::UiBold, block_w), Font::UiBold, t.text);
@@ -621,17 +749,17 @@ impl Shell {
                                 // At work means its files moved a moment ago, not only that its sweep is running.
                                 (done as f32 / want.max(1) as f32, x.active && x.modified.elapsed().is_ok_and(|d| d.as_secs() < 60))
                             });
-                            let strip = (m != 3 && !dots(cell).is_empty()).then(|| (dots(cell), dlo, dhi, m < 2));
+                            let strip = (m != 3 && !dots(cell).is_empty()).then(|| Strip { values: dots(cell), ends: (dlo, dhi), line: pass, index: m < 2 });
                             let bar = (m == 3).then(|| each[i].value.unwrap_or(0.0) as f32);
                             let mut tip = self.account(&what, &[cell], on_disk && !self.compare);
                             if let Some((frac, busy)) = partial {
                                 tip = if frac > 0.0 { format!("{} and {:.0}% done. {tip}", if busy { "At work" } else { "Stopped" }, 100.0 * frac) } else { format!("Waiting for its turn. {tip}") };
                             }
                             let (count, seeds) = self.compared(m, &[cell]);
-                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(heat(each[i].value)), strip, bar, partial, click: on_disk.then(|| Click::OpenRun(cell.dir.clone())), tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) { -1.0 } else { heat(each[i].value) }), strip, bar, partial, click: on_disk.then(|| Click::OpenRun(cell.dir.clone())), tip, key, pick: Some(Pick { key, what, count, seeds }) });
                         }
                         None => {
-                            let none = Reading { big: "--".into(), small: "no such cell".into(), value: None };
+                            let none = Reading { big: "--".into(), small: "no such cell".into(), more: String::new(), value: None };
                             self.tile(c, rect, Tile { reading: &none, heat: Some(0.0), strip: None, bar: None, partial: None, click: None, tip: String::new(), key, pick: None });
                         }
                     }
@@ -705,6 +833,26 @@ mod tests {
         assert!((fisher(25, 80, 33, 80) - 0.2496).abs() < 5e-5);
         assert!((fisher(0, 40, 12, 40) - 0.0002).abs() < 5e-5);
         assert!((fisher(7, 40, 7, 40) - 1.0).abs() < 1e-9);
+    }
+
+    /// The arrows go from tile to tile of a grid with pools beside it, and
+    /// stop at its edges.
+    #[test]
+    fn arrows_find_the_tile_beside() {
+        // Two rows of three, and a pool at the end of each row.
+        let tiles: Vec<Rect> = (0..8).map(|i| Rect { x: (i % 4) as f32 * 110.0, y: (i / 4) as f32 * 88.0 + if i % 4 == 3 { 17.0 } else { 0.0 }, w: 100.0, h: if i % 4 == 3 { 46.0 } else { 80.0 } }).collect();
+        let go = |from, dir| beside(&tiles, from, dir);
+        let (left, right, up, down) = ((-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0));
+        assert_eq!((go(0, right), go(1, right), go(2, right), go(3, right)), (Some(1), Some(2), Some(3), None));
+        assert_eq!((go(1, down), go(5, up), go(5, left), go(4, left)), (Some(5), Some(1), Some(4), None));
+        assert_eq!((go(3, down), go(7, left), go(0, up)), (Some(7), Some(6), None));
+    }
+
+    /// A command that is copied is one the shell reads as it was meant.
+    #[test]
+    fn paths_are_quoted_when_they_need_it() {
+        assert_eq!(quoted(Path::new("runs/demo.sweep.json")), "runs/demo.sweep.json");
+        assert_eq!(quoted(Path::new("/a b/it's.json")), "'/a b/it'\\''s.json'");
     }
 
     fn cell(index: usize, settings: &[(&str, &str)]) -> Cell {

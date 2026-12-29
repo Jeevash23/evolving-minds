@@ -136,15 +136,15 @@ em-view --sweep demo --screenshot out.png                      # a sweep on a gr
 em-view --runs /tmp/em-runs --sweep demo --screenshot out.png  # the same for runs kept in another folder
 em-view --sweep demo --converge FILE.json --keys 5 --screenshot out.png   # how alike the seeds of each cell ended
 em-view --live CONFIG.yaml --screenshot out.png --do "goto 120; select best"   # a world watched live
-em-view --sweep demo --keys c --click "436,227 654,315" --screenshot out.png   # two tiles compared
+em-view --sweep demo --keys c --click "436,248 654,336" --screenshot out.png   # two tiles compared
 em-view REPLAY.emr --screenshot out.png --do "goto 150; select best; view follow"
 ```
 
-`em-view` refuses an option it does not have, an option with no value and a word that is neither an option nor a replay file, and exits with code 1. A mistyped command therefore never opens a window. `--run RUN_DIR` opens a run wherever it is. Without `--runs` the app then lists the folder that run is in.
+`em-view` refuses an option it does not have, an option with no value and a word that is neither an option nor a replay file, and exits with code 1. A mistyped command therefore never opens a window. `--run RUN_DIR` opens a run wherever it is. Without `--runs` the app then lists the folder that run is in. The list shows one folder at a time, with the folders in it and how many runs each holds, and names those that are links to somewhere that is gone. `--sweep NAME` is refused when that folder has no such sweep.
 
-`--theme light|dark`, `--size WxH`, `--hover X,Y` and `--sidebar folded` shape the picture. `--screen` takes `runs`, `run` (the Overview), `instrument`, `lineage` or `launch`. `--keys "down enter"` presses keys before the picture is taken and `--click "X,Y X,Y"` clicks points, in that order. Points are in pixels of the picture.
+`--theme light|dark`, `--size WxH`, `--hover X,Y` and `--sidebar folded` shape the picture. `--screen` takes `runs`, `run` (the Overview), `instrument`, `lineage` or `launch`. `--keys "down enter"` presses keys before the picture is taken, by name (`enter`, `esc`, `up`, `down`, `left`, `right`, `space`, `delete`, `backspace`) or as text, and `--click "X,Y X,Y"` clicks points, in that order. With `--hover` the picture shows the tooltip of that point. Points are in pixels of the picture.
 
-The sweep grid shows learners, mean learning index, foraging or progress for every cell. The keys 1 to 4 or `m` choose which. The keys 5, 6 and 7 show how alike the seeds of each cell ended, in behaviour, in the parts of the brain they need and in born wiring. The behaviour tile leads with the stricter verdict and shows the old count beside it. `v`, or `em-view --verdict old`, leads with the old one. Those three are read from an `em converge` reply, looked for as `runs/NAME.converge.json` or given with `--converge FILE`. Make one with `em converge runs/NAME.sweep.json --summary --out runs/NAME.converge.json`.
+The sweep grid shows learners, mean learning index, foraging or progress for every cell. The keys 1 to 4 or `m` choose which. The keys 5, 6 and 7 show how alike the seeds of each cell ended, in behaviour, in the parts of the brain they need and in born wiring. The behaviour tile leads with how many seeds choose by the stricter verdict, and has the share of pairs that agree and the old count under it. `v`, or `em-view --verdict old`, leads with the old one. Those three are read from an `em converge` reply, looked for as `runs/NAME.converge.json` or given with `--converge FILE`. Make one with `em converge runs/NAME.sweep.json --summary --out runs/NAME.converge.json`.
 
 The Overview of a run has an openness panel, two curves that come from `em openness` and not from the log. They are the lines that last and the depth of the common ancestor. It is drawn for a run that kept a lineage, full or compact. The app runs the `em` beside it for this.
 

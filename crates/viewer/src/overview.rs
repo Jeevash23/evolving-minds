@@ -10,6 +10,8 @@ use crate::data::{counts, MANY};
 
 /// The least height of a plot before the column of plots scrolls.
 const PLOT_H: f32 = 112.0;
+/// Height of one seed in the list.
+const SEED_ROW: f32 = 30.0;
 
 /// The measured values of a series that have to be drawn so that nothing
 /// is lost: of those that share a column of pixels, the lowest and the
@@ -257,6 +259,20 @@ impl Shell {
             Key::Char('+') if self.add > 0 => self.act(Click::AddSeeds(1)),
             Key::Char('-') if self.add > 0 => self.act(Click::AddSeeds(-1)),
             Key::Enter if self.add > 0 => self.act(Click::AddGo),
+            Key::Up | Key::Down | Key::Enter => {
+                let Some(run) = self.run.clone() else { return false };
+                let entry = |s: Option<u32>| s.and_then(|s| run.seeds.iter().position(|d| d.seed == s)).map_or(0, |i| i + 1);
+                match key {
+                    Key::Enter if self.keyed => self.act(Click::Seed(self.seed_at.checked_sub(1).and_then(|i| run.seeds.get(i)).map(|s| s.seed))),
+                    Key::Enter => return false,
+                    // The first press shows where the keyboard is.
+                    _ if !self.keyed => self.seed_at = entry(self.seed),
+                    Key::Up => self.seed_at = self.seed_at.saturating_sub(1),
+                    _ => self.seed_at = (self.seed_at + 1).min(run.seeds.len()),
+                }
+                self.keyed = true;
+                self.reveal(Pane::Seeds, self.seed_at as f32 * SEED_ROW, SEED_ROW);
+            }
             Key::Esc if self.add > 0 => self.add = 0,
             Key::Esc if self.big.is_some() => self.big = None,
             _ => return false,
@@ -363,7 +379,7 @@ impl Shell {
         c.card(PAD, top, lw, body, RADIUS);
         c.label(PAD + 16.0, top + 14.0, "Seeds", Font::UiBold, t.text);
         c.label_right(PAD + lw - 16.0, top + 14.0, "foraging", Font::UiSmall, t.text3);
-        let row = 30.0;
+        let row = SEED_ROW;
         let status = info.status.as_ref();
         let progress = |seed: u32| status.and_then(|st| st.seeds.iter().find(|p| p.seed == seed));
         // On a finished run a bar shows the seed's foraging, from zero to
@@ -392,6 +408,10 @@ impl Shell {
             }
             let ty = y + (row - 2.0 - c.ch) * 0.5;
             let ink = if chosen { t.text } else { t.text2 };
+            let focus = self.keyed && self.seed_at == entry;
+            if focus {
+                c.outline(r.x, r.y, r.w - 4.0, r.h, RADIUS, 1.5, t.text);
+            }
             if entry == 0 {
                 c.label(PAD + 18.0, ty, "All seeds", if chosen { Font::UiBold } else { Font::Ui }, ink);
                 c.label_right(PAD + lw - 16.0, ty, if many { "median" } else { "mean" }, Font::UiSmall, t.text3);
@@ -399,7 +419,7 @@ impl Shell {
                 continue;
             }
             let s = &run.seeds[entry - 1];
-            if self.hot(r) {
+            if self.hot(r) || focus {
                 pointed = Some(s.seed);
             }
             c.text(PAD + 18.0, ty, &format!("{:03}", s.seed), ink);

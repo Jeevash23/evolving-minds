@@ -366,10 +366,18 @@ pub fn list_trash(root: &Path) -> Vec<(PathBuf, String, String)> {
     v
 }
 
+/// A run's place in a sweep: which sweep, its settings there, and where it
+/// comes in the order the sweep goes through its cells.
+struct Cell {
+    sweep: String,
+    what: String,
+    at: usize,
+}
+
 /// Which sweep each run folder belongs to, and its settings there. Cells
 /// are known by folder name, which carries the config hash, so a project
 /// that was moved or copied still finds them.
-fn sweep_cells(root: &Path) -> Vec<(String, String, String)> {
+fn sweep_cells(root: &Path) -> Vec<(String, Cell)> {
     let mut out = Vec::new();
     let Ok(dir) = std::fs::read_dir(listed_dir(root)) else { return out };
     for e in dir.flatten() {
@@ -382,7 +390,7 @@ fn sweep_cells(root: &Path) -> Vec<(String, String, String)> {
         for cell in &sweep.cells {
             let Some(d) = Path::new(&cell.run_dir).file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
             let what: Vec<String> = cell.settings.iter().map(|(k, v)| format!("{} {}", k.rsplit('.').next().unwrap_or(k).replace('_', " "), v.rsplit('/').next().unwrap_or(v))).collect();
-            out.push((d, sweep.name.clone(), what.join("  ·  ")));
+            out.push((d, Cell { sweep: sweep.name.clone(), what: what.join("  ·  "), at: cell.index }));
         }
     }
     out
@@ -394,6 +402,8 @@ pub struct RunInfo {
     pub label: Label,
     /// The sweep this run is a cell of, and its settings there.
     pub sweep: Option<(String, String)>,
+    /// Where it comes in the order of that sweep's cells.
+    pub sweep_at: usize,
     /// The highest seed number the run has, for adding more.
     pub last_seed: u32,
     pub status: Option<Status>,
@@ -638,7 +648,7 @@ fn finished_stamp(dir: &Path) -> u64 {
 }
 
 /// Read one run folder. `busy` says whether a job is at work on it.
-fn read_run(dir: PathBuf, sweep: Option<(String, String)>, busy: impl Fn(&str, &Path) -> bool) -> RunInfo {
+fn read_run(dir: PathBuf, cell: Option<&Cell>, busy: impl Fn(&str, &Path) -> bool) -> RunInfo {
     let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
     let unit = unit_name(&dir);
     let seen = finished_stamp(&dir);
@@ -661,7 +671,7 @@ fn read_run(dir: PathBuf, sweep: Option<(String, String)>, busy: impl Fn(&str, &
     let recent = modified.elapsed().is_ok_and(|d| d.as_secs() < 12);
     let active = !complete && error.is_none() && (recent || busy(&unit, &dir));
     let label = read_label(&dir);
-    RunInfo { dir, name, label, sweep, last_seed, status, error, arch, eco, active, unit, modified, seen }
+    RunInfo { dir, name, label, sweep: cell.map(|c| (c.sweep.clone(), c.what.clone())), sweep_at: cell.map_or(0, |c| c.at), last_seed, status, error, arch, eco, active, unit, modified, seen }
 }
 
 /// The runs of the listed folder. A finished run whose files are as they
@@ -670,14 +680,14 @@ fn read_run(dir: PathBuf, sweep: Option<(String, String)>, busy: impl Fn(&str, &
 fn scan_runs(root: &Path, before: &[Arc<RunInfo>]) -> Vec<Arc<RunInfo>> {
     let mut out = Vec::new();
     let Ok(dir) = std::fs::read_dir(listed_dir(root)) else { return out };
-    let cells: std::collections::HashMap<String, (String, String)> = sweep_cells(root).into_iter().rev().map(|(run, sweep, what)| (run, (sweep, what))).collect();
+    let cells: std::collections::HashMap<String, Cell> = sweep_cells(root).into_iter().rev().collect();
     let before: std::collections::HashMap<&Path, &Arc<RunInfo>> = before.iter().map(|r| (r.dir.as_path(), r)).collect();
     let units = active_units();
     // A run inside a sweep that is at work counts as running too, even
     // while it waits its turn.
     let busy = |unit: &str, dir: &Path| {
         let sweep = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref()));
-        units.contains(unit) || sweep.is_some_and(|s| units.contains(&unit_name(Path::new(&format!("sweep-{}", s.0)))))
+        units.contains(unit) || sweep.is_some_and(|s| units.contains(&unit_name(Path::new(&format!("sweep-{}", s.sweep)))))
     };
     for e in dir.flatten() {
         if e.file_name().to_string_lossy().starts_with('.') || !e.path().join("manifest.json").is_file() {
@@ -685,12 +695,13 @@ fn scan_runs(root: &Path, before: &[Arc<RunInfo>]) -> Vec<Arc<RunInfo>> {
         }
         // Resolve links, so a run has one name however it was reached.
         let dir = e.path().canonicalize().unwrap_or_else(|_| e.path());
-        let sweep = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref())).cloned();
-        if let Some(old) = before.get(dir.as_path()).filter(|r| r.complete() && r.sweep == sweep && r.seen == finished_stamp(&dir)) {
+        let cell = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref()));
+        let same = |r: &RunInfo| r.sweep.as_ref().map(|s| (s.0.as_str(), s.1.as_str(), r.sweep_at)) == cell.map(|c| (c.sweep.as_str(), c.what.as_str(), c.at));
+        if let Some(old) = before.get(dir.as_path()).filter(|r| r.complete() && same(r) && r.seen == finished_stamp(&dir)) {
             out.push((*old).clone());
             continue;
         }
-        out.push(Arc::new(read_run(dir, sweep, busy)));
+        out.push(Arc::new(read_run(dir, cell, busy)));
     }
     out.sort_by(|a, b| b.modified.cmp(&a.modified));
     out

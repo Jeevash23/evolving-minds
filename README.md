@@ -60,7 +60,7 @@ target/release/em report runs/demo.sweep.json    # one row per cell
 target/release/em-view                           # the app opens on the list of runs
 ```
 
-In the app, press `g` on the sweep for its grid, Enter on a run for its curves, and click a curve to open that generation in the instrument. In the instrument, Space plays, the arrow keys step, and a click picks a creature. Press `?` on any screen for its keys.
+In the app, press `g` on the sweep for its grid, Enter on a run for its curves, and click a curve to open that generation in the instrument. In the instrument, Space plays, the arrow keys step, and a click picks a creature. Press `?` on any screen for its keys. Everything on the list, the curves, the grid and the configs can be reached with the arrow keys as well.
 
 [docs/EXAMPLES.md](docs/EXAMPLES.md) has a set of experiments to try next, from evolving foraging out of random brains to worlds where several ways of life can live side by side.
 
