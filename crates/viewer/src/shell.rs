@@ -1012,7 +1012,7 @@ impl Shell {
             Click::Plot | Click::TreeAt => self.open_nearest(),
             Click::Copy(text) => {
                 // A screenshot has no window, and so no clipboard.
-                if self.logging {
+                if self.logging && !data::copy_wayland(&text) {
                     miniquad::window::clipboard_set(&text);
                 }
                 Ok("Copied. Paste it into a terminal".into())
@@ -1110,9 +1110,13 @@ impl Shell {
 
     /// The part of the axis the lineage screen shows. It starts a little
     /// before the common ancestor, because everything earlier is a single
-    /// line.
+    /// line. Without one it starts before the oldest founder, which in an
+    /// ecological run may be a newcomer born late.
     fn tree_span(tree: &Tree) -> (f32, f32) {
-        let first = tree.common_ancestor.map_or(0.0, |a| (a.at.floor() - (tree.generations as f32 / 12.0).floor().max(2.0)).max(0.0));
+        let first = {
+            let from = tree.common_ancestor.map_or_else(|| tree.nodes.iter().filter(|n| n.parent < 0).map(|n| n.from).fold(f32::MAX, f32::min), |a| a.at);
+            (from.floor() - ((tree.end() - from) / 6.0).floor().max(2.0)).max(0.0)
+        };
         (first, tree.end().max(first + 1.0))
     }
 
@@ -1853,7 +1857,7 @@ impl Shell {
         // What the instrument is showing, under its item.
         if let (Some(app), true) = (&self.app, open > 0.6) {
             c.opacity = (open - 0.6) / 0.4;
-            let what = format!("seed {} · generation {}", app.s.run.seed, app.s.run.gen);
+            let what = format!("seed {} · {} {}", app.s.run.seed, if app.s.run.eco.is_some() { "epoch" } else { "generation" }, app.s.run.gen);
             c.label(52.0, items[4].3 + row + 2.0, &c.fit(&what, Font::UiSmall, sw - 70.0), Font::UiSmall, t.text3);
             c.opacity = 1.0;
         }
@@ -2557,7 +2561,7 @@ impl Shell {
         };
         let mut note = if tree.eco { "A line is a creature from its birth on. It forks where the line of a child parts from it. Only lines that reach the end are drawn.".to_string() } else { "Each line joins a parent to a child. Only creatures with descendants in the last generation are drawn.".to_string() };
         if first > 0.0 {
-            note += &format!(" Before {step} {first} there is a single line.");
+            note += &if tree.common_ancestor.is_some() { format!(" Before {step} {first} there is a single line.") } else { format!(" None of these lines goes back to {step} {first}.") };
         }
         match tree.branches {
             Some((n, by)) => note += &format!(" Colours tell apart the {n} lines there were by {step} {}.", by.ceil()),

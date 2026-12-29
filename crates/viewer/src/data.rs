@@ -924,6 +924,21 @@ pub fn start_job(root: &Path, unit: &str, args: &[String]) -> Result<String, Str
     Ok(format!(". There is no systemd session here, so stop it with: kill {id}"))
 }
 
+/// Put text on the clipboard of a Wayland desktop, if this is one and it
+/// has wl-copy. The window itself is an X11 client by default, and not
+/// every compositor passes the X11 clipboard on to its own programs. False
+/// if it could not be done.
+pub fn copy_wayland(text: &str) -> bool {
+    use std::io::Write;
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return false;
+    }
+    // It reads the text, goes on in the background and returns.
+    let Ok(mut child) = Command::new("wl-copy").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let sent = child.stdin.take().is_some_and(|mut pipe| pipe.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && sent
+}
+
 /// Whether `systemd-run --user` failed because it has no session to talk to.
 fn no_user_session(stderr: &str) -> bool {
     stderr.contains("bus") && (stderr.contains("Failed to connect") || stderr.contains("Failed to create bus connection"))

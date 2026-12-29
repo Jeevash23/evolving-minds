@@ -298,8 +298,11 @@ fn main() {
                 // Clicks land on what is on screen, one after the other.
                 for at in clicks.split_whitespace() {
                     let (x, y) = at.split_once(',').unwrap_or_else(|| fail("--click wants X,Y"));
+                    let (x, y) = (x.parse().unwrap_or_else(|_| fail("--click wants X,Y")), y.parse().unwrap_or_else(|_| fail("--click wants X,Y")));
+                    // The mouse arrives before it presses, as a hand's does.
+                    shell.mouse_move(x, y);
                     shell.draw(&mut canvas, w as f32, h as f32);
-                    shell.mouse_down(x.parse().unwrap_or_else(|_| fail("--click wants X,Y")), y.parse().unwrap_or_else(|_| fail("--click wants X,Y")));
+                    shell.mouse_down(x, y);
                     shell.mouse_up();
                     for _ in 0..2 {
                         read(&mut shell);

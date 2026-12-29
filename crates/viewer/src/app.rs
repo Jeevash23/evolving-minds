@@ -1606,10 +1606,18 @@ impl App {
             fact("rank", format!("{rank}/{n}"), t.text),
             fact("bites", format!("{} good  {} bad", world.good_bites[i], world.bad_bites[i]), t.text),
         ]);
-        let parent = run.parents[i];
-        let siblings = if parent < 0 { 0 } else { run.parents.iter().filter(|&&p| p == parent).count() - 1 };
-        let clan = run.roots.iter().filter(|&&q| q == run.roots[i]).count();
-        let chain = if parent < 0 { format!("founder {id}") } else { format!("founder {} ← … ← parent {} ← {id}", run.roots[i], run.id(run.gen - 1, parent as usize)) };
+        // The parent by identity, and the creatures to compare with: a whole
+        // generation, or those alive now in an ecological world.
+        let parent_of = |k: usize| match &run.eco {
+            Some(eco) => eco.parent_ids[k],
+            None if run.parents[k] < 0 => -1,
+            None => run.id(run.gen - 1, run.parents[k] as usize),
+        };
+        let peers = || (0..run.n).filter(|&k| run.eco.is_none() || world.alive(k));
+        let parent = parent_of(i);
+        let siblings = if parent < 0 { 0 } else { peers().filter(|&k| k != i && parent_of(k) == parent).count() };
+        let (clan, n) = (peers().filter(|&k| run.roots[k] == run.roots[i]).count(), peers().count());
+        let chain = if parent < 0 { format!("founder {id}") } else { format!("founder {} ← … ← parent {parent} ← {id}", run.roots[i]) };
         y = facts(c, x, y, pw, &[
             Fact { dot: Some(t.lineage(run.roots[i])), ..fact("lineage", chain, t.text) },
             fact("siblings", siblings.to_string(), t.text2),

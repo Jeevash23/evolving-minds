@@ -227,18 +227,22 @@ impl Shell {
             c.rect(x, g.y - 4.0, 1.0, g.h + 8.0, alpha(t.mark, 0.8));
             // Probes run every few generations. The readout names the one
             // the value was measured in, which may not be the one pointed at.
-            let text = match measured_near(main, gen) {
+            // As much of it is said as there is room for beside the title.
+            let said = match measured_near(main, gen) {
                 Some(i) => {
                     c.disc(px(i), py(main[i]), 3.5, t.mark);
                     c.ring(px(i), py(main[i]), 5.5, 1.5, t.surface);
                     let say = |v: f64| figure(v, (most - least) * 0.1, count);
+                    let (value, short) = (say(main[i]), format!("{} {i}   {}", look.step, say(main[i])));
                     match &run.spread {
-                        Some(s) if chosen.is_none() => format!("{} {i}   {}  ({} to {})", look.step, say(main[i]), say(s[k].half[0][i]), say(s[k].half[1][i])),
-                        _ => format!("{} {i}   {}", look.step, say(main[i])),
+                        Some(s) if chosen.is_none() => vec![format!("{short}  ({} to {})", say(s[k].half[0][i]), say(s[k].half[1][i])), short, value],
+                        _ => vec![short, value],
                     }
                 }
-                None => "not measured".to_string(),
+                None => vec!["not measured".to_string()],
             };
+            let room = right - e - 12.0;
+            let text = said.iter().find(|s| c.measure(s, Font::Mono) <= room).or(said.last()).cloned().unwrap_or_default();
             end = right - c.measure(&text, Font::Mono) - 12.0;
             c.text_right(right, r.y + 10.0, &text, t.mark);
         }

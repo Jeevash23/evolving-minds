@@ -237,8 +237,8 @@ fn grow_epochs(t: &mut Tree, rows: &Rows, life: i64, steps: usize) -> Result<(),
         // Among the living of an epoch from the first end it saw, until
         // its line is carried by its children alone.
         let until = if alive(i) { steps } else { epoch(from).min(steps) };
-        for e in epoch(birth(i))..until {
-            t.count[e] += 1;
+        if let Some(seen) = t.count.get_mut(epoch(birth(i))..until) {
+            seen.iter_mut().for_each(|n| *n += 1);
         }
     }
     t.eco = true;
