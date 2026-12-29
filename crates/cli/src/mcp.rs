@@ -2,6 +2,7 @@
 //! agent can use the engine as a set of tools. Each tool runs the same
 //! command a person would type and returns its JSON.
 
+use em_engine::runner::job_name;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -130,11 +131,6 @@ fn started(job: &str, process: Option<u32>, more: Value) -> Value {
     v
 }
 
-fn job_name(what: &str) -> String {
-    let clean: String = what.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
-    format!("em-run-{clean}")
-}
-
 fn call(name: &str, a: &Value) -> Result<Value, String> {
     let text = |k: &str| a.get(k).and_then(Value::as_str).map(String::from);
     let need = |k: &str| text(k).ok_or(format!("missing '{k}'"));
@@ -187,7 +183,7 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
                 cfg.validate()?;
             }
             let dir = em_engine::runner::run_dir(&root().join("runs"), &cfg);
-            let job = job_name(&dir.file_name().unwrap_or_default().to_string_lossy());
+            let job = job_name("", &dir);
             let mut args = with(&["run", &config]);
             args.push("--quiet".into());
             let process = background(&job, &args)?;
@@ -197,7 +193,7 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let path = need("path")?;
             let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().replace(".sweep.json", "");
             let out = text("out").unwrap_or(format!("runs/{name}.relive.json"));
-            let job = job_name(&format!("relive-{name}"));
+            let job = job_name("relive", Path::new(&path));
             let mut args = vec!["relive".to_string(), path, "--quiet".into(), "--out".into(), out.clone()];
             if let Some(v) = text("seeds") {
                 args.extend(["--seeds".to_string(), v]);
@@ -213,7 +209,7 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let sweep = need("sweep")?;
             let plan = em(&["sweep".into(), sweep.clone(), "--dry-run".into()])?;
             let name = plan["sweep"]["name"].as_str().unwrap_or("sweep").to_string();
-            let job = job_name(&format!("sweep-{name}"));
+            let job = job_name("sweep", &em_engine::sweep::manifest_path(&root().join("runs"), &name));
             let mut args = with(&["sweep", &sweep]);
             args.push("--quiet".into());
             let process = background(&job, &args)?;
@@ -228,7 +224,7 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let dir = need("run_dir")?;
             // Said here, because a job that is refused later says it to nobody.
             em_engine::runner::resumable(Path::new(&dir))?;
-            let job = job_name(&Path::new(&dir).file_name().unwrap_or_default().to_string_lossy());
+            let job = job_name("", Path::new(&dir));
             let process = background(&job, &["resume".into(), dir.clone(), "--quiet".into()])?;
             Ok(started(&job, process, json!({ "run_dir": dir })))
         }

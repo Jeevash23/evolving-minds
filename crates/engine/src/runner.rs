@@ -375,6 +375,25 @@ pub fn load_run(dir: &Path) -> Res<(Config, Manifest)> {
     Ok((cfg, manifest))
 }
 
+/// The name of the background job that works on `path`: a run folder, or
+/// the `NAME.sweep.json` of a sweep. It ends in a tag of the whole path, so
+/// two runs of the same name in different folders have two jobs, and one is
+/// never stopped or taken for the other. `kind` sets other work on the same
+/// path apart, and is empty for the run itself. The path need not exist yet.
+pub fn job_name(kind: &str, path: &Path) -> String {
+    // The same path however it was reached: links are followed as far as
+    // there is something there.
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let there = full.ancestors().find_map(|a| Some((fs::canonicalize(a).ok()?, full.strip_prefix(a).ok()?)));
+    let full = there.map_or(full.clone(), |(a, rest)| if rest.as_os_str().is_empty() { a } else { a.join(rest) });
+    let name = full.file_name().unwrap_or_default().to_string_lossy().replace(".sweep.json", "");
+    // systemd takes unit names of up to 255 characters.
+    let plain: String = format!("{kind}{}{name}", if kind.is_empty() { "" } else { "-" }).chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).take(200).collect();
+    // FNV-1a, 32 bits.
+    let tag = full.as_os_str().as_encoded_bytes().iter().fold(0x811c_9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    format!("em-run-{plain}-{tag:08x}")
+}
+
 /// Open a run folder that is to be carried on. A run is written under the
 /// name its config gives, so a folder with another name, such as a copy, is
 /// refused. Going on would write into the folder of that name beside it and
@@ -586,4 +605,37 @@ pub fn status(dir: &Path) -> Res<Status> {
         seeds_started: seeds.len(),
         seeds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two runs of one name in different folders have different jobs, and
+    /// one run has one job however its folder is written and before and
+    /// after it is there.
+    #[test]
+    fn a_job_belongs_to_one_folder() {
+        let at = std::env::temp_dir().join(format!("em-job-name-{}", std::process::id()));
+        fs::create_dir_all(at.join("study-a")).unwrap();
+        fs::create_dir_all(at.join("study-b")).unwrap();
+        let name = "x-0123456789ab";
+        let (a, b) = (at.join("study-a").join(name), at.join("study-b").join(name));
+        let before = job_name("", &a);
+        assert!(before.starts_with("em-run-x-0123456789ab-") && before != job_name("", &b));
+        fs::create_dir_all(&a).unwrap();
+        assert_eq!(before, job_name("", &a), "the name changed when the folder came");
+        assert_eq!(before, job_name("", &at.join("study-b/../study-a").join(name)));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(at.join("study-a"), at.join("link")).unwrap();
+            assert_eq!(before, job_name("", &at.join("link").join(name)));
+        }
+        // A sweep and the work on it have their own names, all fit for systemd.
+        let sweep = at.join("study-a/grid.sweep.json");
+        assert!(job_name("sweep", &sweep).starts_with("em-run-sweep-grid-") && job_name("sweep", &sweep) != job_name("relive", &sweep));
+        assert!(job_name("", &at.join("é_ ".repeat(200))).chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        assert!(job_name("", &at.join("n".repeat(250))).len() < 230);
+        let _ = fs::remove_dir_all(at);
+    }
 }

@@ -485,6 +485,6 @@ A run folder is never renamed, because its name carries the config hash. A displ
 
 ## Not possible yet
 
-- From the plain CLI, background jobs are started and stopped with `systemd-run` and `systemctl --user stop em-run-NAME`. The MCP tools and the app do this for you. They start a job as a systemd user unit named `em-run-...` with an 8 GB memory limit. Where there is no systemd they start it as a plain child process, and `stop_job` cannot stop it.
+- From the plain CLI, background jobs are started and stopped with `systemd-run` and `systemctl --user stop em-run-NAME`. The MCP tools and the app do this for you. They start a job as a systemd user unit with an 8 GB memory limit, named `em-run-` with the name of the run folder and a tag of its whole path, so runs of the same name in two folders have two jobs. The reply of `start_run` and the others gives the name under `job`, and `stop_job` takes it. Where there is no systemd they start it as a plain child process, and `stop_job` cannot stop it.
 - The Python package in `python/` reads runs and recordings and calls the CLI. It does not simulate, and there are no bindings into the engine itself.
 - The app's screens have no automated tests. Check them by screenshot.

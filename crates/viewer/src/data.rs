@@ -647,7 +647,7 @@ fn finished_stamp(dir: &Path) -> u64 {
 /// Read one run folder. `busy` says whether a job is at work on it.
 fn read_run(dir: PathBuf, cell: Option<&Cell>, busy: impl Fn(&str, &Path) -> bool) -> RunInfo {
     let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let unit = unit_name(&dir);
+    let unit = runner::job_name("", &dir);
     let seen = finished_stamp(&dir);
     let (status, error, arch, eco, last_seed) = match runner::load_run(&dir).and_then(|(cfg, m)| Ok((runner::status(&dir)?, cfg.ecological(), cfg.brain.architecture, m.seeds.iter().copied().max().unwrap_or(0)))) {
         Ok((s, eco, a, last)) => (Some(s), None, a, eco, last),
@@ -680,11 +680,12 @@ fn scan_runs(root: &Path, before: &[Arc<RunInfo>]) -> Vec<Arc<RunInfo>> {
     let cells: std::collections::HashMap<String, Cell> = sweep_cells(root).into_iter().rev().collect();
     let before: std::collections::HashMap<&Path, &Arc<RunInfo>> = before.iter().map(|r| (r.dir.as_path(), r)).collect();
     let units = active_units();
+    let sweeps: std::collections::HashSet<&str> = cells.values().map(|c| c.sweep.as_str()).filter(|name| units.contains(&runner::job_name("sweep", &sweep_file(root, name)))).collect();
     // A run inside a sweep that is at work counts as running too, even
     // while it waits its turn.
     let busy = |unit: &str, dir: &Path| {
         let sweep = dir.file_name().and_then(|n| cells.get(n.to_string_lossy().as_ref()));
-        units.contains(unit) || sweep.is_some_and(|s| units.contains(&unit_name(Path::new(&format!("sweep-{}", s.sweep)))))
+        units.contains(unit) || sweep.is_some_and(|s| sweeps.contains(s.sweep.as_str()))
     };
     for e in dir.flatten() {
         if e.file_name().to_string_lossy().starts_with('.') || !e.path().join("manifest.json").is_file() {
@@ -950,8 +951,10 @@ fn no_user_session(stderr: &str) -> bool {
 pub fn sweep_unit(root: &Path, run_dir: &Path) -> Option<String> {
     for e in std::fs::read_dir(listed_dir(root)).ok()?.flatten() {
         let p = e.path();
-        let Some(name) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".sweep.json")) else { continue };
-        let unit = unit_name(Path::new(&format!("sweep-{name}")));
+        if !p.to_string_lossy().ends_with(".sweep.json") {
+            continue;
+        }
+        let unit = runner::job_name("sweep", &p);
         if !unit_active(&unit) {
             continue;
         }

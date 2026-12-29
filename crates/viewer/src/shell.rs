@@ -1070,7 +1070,7 @@ impl Shell {
             if self.threads > 0 {
                 args.extend(["--threads".to_string(), self.threads.to_string()]);
             }
-            let how = data::start_job(&self.root, &data::unit_name(Path::new(&format!("sweep-{}", sweep.name))), &args)?;
+            let how = data::start_job(&self.root, &runner::job_name("sweep", &em_engine::sweep::manifest_path(&self.runs_root(), &sweep.name)), &args)?;
             self.list_folder(data::runs_dir(&self.root));
             self.screen = Screen::Runs;
             return Ok(format!("Sweep started in the background: {} runs. Each cell appears here as its own run{how}", sweep.cells.len() * self.launch_seeds() as usize));
@@ -1081,7 +1081,7 @@ impl Shell {
         if self.threads > 0 {
             args.extend(["--threads".to_string(), self.threads.to_string()]);
         }
-        let how = data::start_job(&self.root, &data::unit_name(&dir), &args)?;
+        let how = data::start_job(&self.root, &runner::job_name("", &dir), &args)?;
         self.list_folder(data::runs_dir(&self.root));
         self.open_run(dir);
         Ok(format!("Started in the background. It keeps going if this window is closed{how}"))
