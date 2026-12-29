@@ -17,6 +17,9 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 - The family tree of an ecological run is built from births, deaths and parents. Before, the app read the log as if it had generations, and drew a wrong tree with a wrong common ancestor. The common ancestor and the counts are checked against `em openness`.
 - Once a population has one common ancestor, its family tree is coloured by the branches that parted next. Before, it was all one colour. No lineage is coloured near red any more, because red marks what is chosen.
 - Small grey text in the light theme is darker. It now has a contrast of at least 4.5 to 1 on every ground.
+- The curves of the Overview draw the lowest and the highest measured value in every column of pixels, so no peak is lost. Before, a long run was drawn from every n-th generation, and most values of a probe that is measured now and then were skipped. The readout names the generation a value was measured in.
+- With more than eight seeds the Overview draws their median inside a band that holds the middle half of them, and a paler one that holds them all. A single seed is drawn when it is chosen or pointed at.
+- The numbers of the value axis stand beside the curves, and counts are whole numbers. A click on the title of a plot shows it large. On a finished run the bars of the seed list show each seed's foraging.
 
 ## 0.1.0, 19 December 2026
 

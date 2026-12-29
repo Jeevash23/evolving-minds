@@ -63,6 +63,11 @@ pub const SERIES: [(&str, &str); 45] = [
 const LASTING: &str = "openness:persistent";
 const ANCESTOR: &str = "openness:coalescence_depth";
 
+/// Series that count something, so that a whole number is shown as one.
+pub fn counts(series: usize) -> bool {
+    matches!(SERIES[series].0, "survivors" | "population" | "caught" | "predators_alive" | "predator_births" | LASTING)
+}
+
 /// The steps a line must last to count in the openness panel: 10, or a
 /// tenth of a short run.
 pub fn openness_window(generations: u32) -> u32 {
@@ -333,6 +338,25 @@ pub struct SeedData {
     pub replays: Vec<u32>,
 }
 
+/// Above this many seeds a line for each says less than a band.
+pub const MANY: usize = 8;
+
+/// How far apart the seeds of a run are in each generation, for one
+/// series: the lowest, the two quartiles and the highest.
+pub struct Spread {
+    pub all: [Vec<f64>; 2],
+    pub half: [Vec<f64>; 2],
+}
+
+/// The value a share `q` of the way through sorted values, between two of
+/// them where it falls between two. The rule NumPy uses by default.
+fn quantile(sorted: &[f64], q: f64) -> f64 {
+    let Some(last) = sorted.len().checked_sub(1) else { return f64::NAN };
+    let at = q * last as f64;
+    let (a, b) = (sorted[at.floor() as usize], sorted[at.ceil() as usize]);
+    a + (b - a) * at.fract()
+}
+
 pub struct RunData {
     pub dir: PathBuf,
     stamp: u64,
@@ -340,8 +364,11 @@ pub struct RunData {
     pub seeds: Vec<SeedData>,
     /// Which entries of `SERIES` have something to show in this run.
     pub shown: Vec<usize>,
-    /// Mean over seeds, per series and generation.
-    pub mean: Vec<Vec<f64>>,
+    /// The line that stands for all seeds, per series and generation: their
+    /// mean, or their median when there are more than `MANY`.
+    pub middle: Vec<Vec<f64>>,
+    /// With more than `MANY` seeds, the spread around it.
+    pub spread: Option<Vec<Spread>>,
     pub generations: usize,
     /// The window of the openness panel, in steps, and why the panel is
     /// empty when it is.
@@ -537,6 +564,29 @@ fn run_stamp(dir: &Path) -> u64 {
     s
 }
 
+/// One line for all the seeds of a run and, when there are many, how far
+/// apart they are. Seeds that did not measure a generation are left out.
+fn summary(seeds: &[SeedData], series: usize, generations: usize) -> (Vec<Vec<f64>>, Option<Vec<Spread>>) {
+    let at = |k: usize, g: usize| {
+        let mut v: Vec<f64> = seeds.iter().filter_map(|s| s.series[k].get(g).copied()).filter(|x| !x.is_nan()).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    if seeds.len() <= MANY {
+        let mean = |v: Vec<f64>| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
+        return ((0..series).map(|k| (0..generations).map(|g| mean(at(k, g))).collect()).collect(), None);
+    }
+    let mut middle = Vec::new();
+    let mut spread = Vec::new();
+    for k in 0..series {
+        let sorted: Vec<Vec<f64>> = (0..generations).map(|g| at(k, g)).collect();
+        let line = |q: f64| sorted.iter().map(|v| quantile(v, q)).collect::<Vec<f64>>();
+        middle.push(line(0.5));
+        spread.push(Spread { all: [line(0.0), line(1.0)], half: [line(0.25), line(0.75)] });
+    }
+    (middle, Some(spread))
+}
+
 fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
     let (cfg, manifest) = runner::load_run(dir).ok()?;
     let names: Vec<&str> = SERIES.iter().map(|s| s.0).collect();
@@ -566,16 +616,7 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
         Err(e) => openness_note = Some(e),
     }
     let generations = seeds.iter().map(|s| s.series[0].len()).max().unwrap_or(0).max(1);
-    let mean = (0..names.len())
-        .map(|k| {
-            (0..generations)
-                .map(|g| {
-                    let v: Vec<f64> = seeds.iter().filter_map(|s| s.series[k].get(g).copied()).filter(|x| !x.is_nan()).collect();
-                    if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 }
-                })
-                .collect()
-        })
-        .collect();
+    let (middle, spread) = summary(&seeds, names.len(), generations);
     // A plot is shown only if this run measured it. Survivors and alive
     // are the same thing seen from the two modes, so only one is shown.
     // Catches and clumping are shown when the world has predators or
@@ -593,7 +634,7 @@ fn load_run(dir: &Path, stamp: u64) -> Option<RunData> {
         })
         .collect();
     let shown = if shown.is_empty() { vec![0] } else { shown };
-    Some(RunData { dir: dir.to_path_buf(), stamp, yaml: cfg.to_yaml(), seeds, shown, mean, generations, window, openness_note })
+    Some(RunData { dir: dir.to_path_buf(), stamp, yaml: cfg.to_yaml(), seeds, shown, middle, spread, generations, window, openness_note })
 }
 
 /// One pass of the background reader.
@@ -703,5 +744,28 @@ pub fn stop_job(unit: &str) -> Result<String, String> {
         Ok(o) if o.status.success() => Ok(format!("stopped {unit}. It can be resumed from its last checkpoint")),
         Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Few seeds are summed up by their mean, many by their median and
+    /// quartiles, and a seed that did not measure a generation is left out.
+    #[test]
+    fn seeds_are_summed_up() {
+        let seed = |k: u32, v: Vec<f64>| SeedData { seed: k, series: vec![v], replays: Vec::new() };
+        let few = [seed(0, vec![1.0, 2.0]), seed(1, vec![3.0, f64::NAN]), seed(2, vec![8.0])];
+        let (mean, none) = summary(&few, 1, 3);
+        assert_eq!(mean[0][..2], [4.0, 2.0]);
+        assert!(mean[0][2].is_nan() && none.is_none());
+        // Nine seeds with the values 0 to 8, and then one of 100.
+        let many: Vec<SeedData> = (0..9).map(|k| seed(k, vec![k as f64, if k == 4 { 100.0 } else { f64::NAN }])).collect();
+        let (median, spread) = summary(&many, 1, 2);
+        let s = &spread.unwrap()[0];
+        assert_eq!((median[0][0], s.half[0][0], s.half[1][0], s.all[0][0], s.all[1][0]), (4.0, 2.0, 6.0, 0.0, 8.0));
+        assert_eq!((median[0][1], s.half[0][1], s.half[1][1]), (100.0, 100.0, 100.0));
+        assert_eq!(quantile(&[1.0, 2.0], 0.25), 1.25);
     }
 }

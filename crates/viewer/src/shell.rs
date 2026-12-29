@@ -25,6 +25,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "grid.rs"]
 mod grid;
+#[path = "overview.rs"]
+mod overview;
 
 const PAD: f32 = 28.0;
 const GAP: f32 = 14.0;
@@ -61,6 +63,8 @@ enum Click {
     Stop,
     Resume,
     Plot,
+    /// Show one plot of the Overview large, or all of them again.
+    Enlarge(Option<usize>),
     TreeAt,
     Theme(bool),
     Fold,
@@ -86,6 +90,20 @@ enum Click {
     Compare,
     Pick(grid::Pick),
 }
+
+/// Parts of a screen that scroll on their own. The mouse wheel moves the
+/// one under the mouse. Everything else scrolls with the screen.
+#[derive(Clone, Copy, PartialEq)]
+enum Pane {
+    Seeds,
+    Plots,
+    Configs,
+    File,
+}
+
+/// A scrollbar as drawn: where, how much is in view, how much there is,
+/// and the pane it belongs to if it is not the whole screen's.
+type Bar = (Rect, usize, usize, Option<Pane>);
 
 /// What a text field is editing.
 #[derive(Clone, PartialEq)]
@@ -115,7 +133,8 @@ fn foraging(info: &RunInfo) -> Option<f64> {
     (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
 }
 
-/// Small action marks: 0 pin, 1 pencil, 2 note, 3 bin, 4 grid.
+/// Small action marks: 0 pin, 1 pencil, 2 note, 3 bin, 4 grid, 5 enlarge,
+/// 6 put back.
 fn glyph(c: &mut Canvas, kind: u8, cx: f32, cy: f32, col: Color) {
     match kind {
         0 => {
@@ -135,6 +154,16 @@ fn glyph(c: &mut Canvas, kind: u8, cx: f32, cy: f32, col: Color) {
         4 => {
             for (dx, dy) in [(-6.0, -6.0), (1.0, -6.0), (-6.0, 1.0), (1.0, 1.0)] {
                 c.outline(cx + dx, cy + dy, 5.0, 5.0, 1.2, 1.4, col);
+            }
+        }
+        5 | 6 => {
+            // Two corners, pointing out or in.
+            let k = if kind == 5 { 1.0 } else { -1.0 };
+            let far = if kind == 5 { 5.0 } else { 1.5 };
+            for s in [-1.0, 1.0] {
+                let (x, y) = (cx + s * far, cy - s * far);
+                c.line((x, y), (x - s * k * 4.5, y), 1.3, col);
+                c.line((x, y), (x, y + s * k * 4.5), 1.3, col);
             }
         }
         _ => {
@@ -174,10 +203,13 @@ pub struct Shell {
     pub folded: Option<bool>,
     /// Runs the user just stopped, and when. Shown as stopped at once.
     stopped: Vec<(PathBuf, f32)>,
-    /// Scrollbars drawn this frame: where, rows in view, rows in all.
-    bars: Vec<(Rect, usize, usize)>,
+    /// Scrollbars drawn this frame.
+    bars: Vec<Bar>,
     /// The scrollbar being dragged.
-    drag: Option<(Rect, usize, usize)>,
+    drag: Option<Bar>,
+    /// How far each pane is scrolled, and where the panes are this frame.
+    pans: [f32; 4],
+    panes: Vec<(Rect, Pane)>,
     /// The creature of the lineage tree under the mouse.
     tree_pick: Option<usize>,
     config: usize,
@@ -191,6 +223,8 @@ pub struct Shell {
     span: Rect,
     /// The curve areas of the Overview's plots, as drawn last frame.
     plots: Vec<Rect>,
+    /// The one plot of the Overview that is shown large, if any.
+    big: Option<usize>,
     scroll: f32,
     /// Text typed into the search field of the list of runs.
     filter: String,
@@ -313,6 +347,8 @@ impl Shell {
             stopped: Vec::new(),
             bars: Vec::new(),
             drag: None,
+            pans: [0.0; 4],
+            panes: Vec::new(),
             tree_pick: None,
             config: 0,
             seeds: 0,
@@ -324,6 +360,7 @@ impl Shell {
             side: SIDE_OPEN,
             span: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
             plots: Vec::new(),
+            big: None,
             scroll: 0.0,
             filter: String::new(),
             sort: 0,
@@ -398,6 +435,7 @@ impl Shell {
         }
         self.screen = screen;
         self.scroll = 0.0;
+        self.pans = [0.0; 4];
     }
 
     /// Go to a screen from the sidebar or an F key. A screen that is about
@@ -617,6 +655,7 @@ impl Shell {
     pub fn open_run(&mut self, dir: PathBuf) {
         if self.run_dir.as_ref() != Some(&dir) {
             self.seed = None;
+            self.big = None;
         }
         self.run_dir = Some(dir);
         self.go(Screen::Run);
@@ -840,6 +879,11 @@ impl Shell {
                 None => Err("no run open".into()),
             },
             Click::Plot | Click::TreeAt => self.open_nearest(),
+            Click::Enlarge(k) => {
+                self.big = k;
+                self.pans[Pane::Plots as usize] = 0.0;
+                Ok(String::new())
+            }
             Click::Theme(dark) => {
                 self.set_theme(dark);
                 Ok(String::new())
@@ -1073,24 +1117,6 @@ impl Shell {
         true
     }
 
-    /// Keys of the Overview that act on the open run.
-    fn run_key(&mut self, key: Key) -> bool {
-        let Some(dir) = self.run_dir.clone() else { return false };
-        match key {
-            Key::Char('r') => self.act(Click::Rename(dir)),
-            Key::Char('n') => self.act(Click::Note(dir)),
-            Key::Char('p') => self.act(Click::Pin(dir)),
-            Key::Delete => self.act(Click::Trash(dir)),
-            Key::Char('a') => self.act(Click::AddSeeds(0)),
-            Key::Char('+') if self.add > 0 => self.act(Click::AddSeeds(1)),
-            Key::Char('-') if self.add > 0 => self.act(Click::AddSeeds(-1)),
-            Key::Enter if self.add > 0 => self.act(Click::AddGo),
-            Key::Esc if self.add > 0 => self.add = 0,
-            _ => return false,
-        }
-        true
-    }
-
     pub fn key(&mut self, key: Key, shift: bool, ctrl: bool) {
         if std::mem::take(&mut self.help) {
             return;
@@ -1168,16 +1194,23 @@ impl Shell {
                 return app.wheel(dy);
             }
         }
-        // The list of runs scrolls by pixels, the other lists by rows.
-        let step = if matches!(self.screen, Screen::Runs | Screen::Sweep) { 84.0 } else { 2.0 };
-        self.scroll = (self.scroll - dy.signum() * step).max(0.0);
+        let (mx, my) = (self.mouse.0 - self.side, self.mouse.1);
+        let at = match self.panes.iter().find(|p| p.0.has(mx, my)) {
+            Some(&(_, pane)) => &mut self.pans[pane as usize],
+            None => &mut self.scroll,
+        };
+        *at = (*at - dy.signum() * 84.0).max(0.0);
     }
 
     /// Put the middle of a scrollbar's thumb under the mouse.
-    fn drag_to(&mut self, bar: (Rect, usize, usize), y: f32) {
-        let (r, visible, total) = bar;
+    fn drag_to(&mut self, bar: Bar, y: f32) {
+        let (r, visible, total, pane) = bar;
         let f = ((y - r.y) / r.h).clamp(0.0, 1.0);
-        self.scroll = (f * total as f32 - visible as f32 * 0.5).round().clamp(0.0, (total - visible) as f32);
+        let to = (f * total as f32 - visible as f32 * 0.5).round().clamp(0.0, (total - visible) as f32);
+        match pane {
+            Some(p) => self.pans[p as usize] = to,
+            None => self.scroll = to,
+        }
     }
 
     pub fn mouse_move(&mut self, x: f32, y: f32) {
@@ -1346,6 +1379,40 @@ impl Shell {
     /// than its space. The thumb glides as the list moves.
     #[allow(clippy::too_many_arguments)]
     fn scrollbar(&mut self, c: &mut Canvas, x: f32, y: f32, h: f32, first: usize, visible: usize, total: usize) {
+        self.pane_bar(c, x, y, h, first, visible, total, None);
+    }
+
+    /// Open a pane: a part of the screen, `content` tall inside, that
+    /// scrolls on its own. Draws its scrollbar at `bar` and clips to it.
+    /// Returns where the content starts and the hits there were before it.
+    /// Close it with `end_pane`.
+    fn begin_pane(&mut self, c: &mut Canvas, pane: Pane, r: Rect, content: f32, bar: f32) -> (f32, usize) {
+        let most = (content - r.h).max(0.0);
+        let at = self.pans[pane as usize].clamp(0.0, most);
+        self.pans[pane as usize] = at;
+        let at = c.ease(id("pane", pane as u64), at, 0.14).round();
+        self.pane_bar(c, bar, r.y, r.h, at.min(most) as usize, r.h as usize, content.ceil() as usize, Some(pane));
+        self.panes.push((r, pane));
+        c.clip(r.x, r.y, r.w, r.h);
+        self.view = (r.y, r.y + r.h);
+        (r.y - at, self.hits.len())
+    }
+
+    fn end_pane(&mut self, c: &mut Canvas, r: Rect, from: usize) {
+        self.clamp_hits(from, r.y, r.y + r.h);
+        self.view = (f32::MIN, f32::MAX);
+        c.unclip();
+    }
+
+    /// Scroll a pane so that a row of it is in view.
+    fn reveal(&mut self, pane: Pane, y: f32, h: f32) {
+        let view = self.panes.iter().find(|p| p.1 == pane).map_or(0.0, |p| p.0.h);
+        let at = &mut self.pans[pane as usize];
+        *at = at.min(y).max(y + h - view).max(0.0);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pane_bar(&mut self, c: &mut Canvas, x: f32, y: f32, h: f32, first: usize, visible: usize, total: usize, pane: Option<Pane>) {
         if total <= visible || h < 40.0 {
             return;
         }
@@ -1360,7 +1427,7 @@ impl Shell {
         let wide = 2.0 + 3.0 * k;
         c.rect(x - (wide - 2.0) * 0.5, y, wide, h, alpha(t.text3, 0.12 + 0.08 * k));
         c.rect(x - (wide - 2.0) * 0.5, y + at, wide, size, alpha(t.text, 0.45 + 0.3 * k));
-        self.bars.push((grab, visible, total));
+        self.bars.push((grab, visible, total, pane));
     }
 
     /// A small state mark: a dot and the state in capitals. Returns the x
@@ -1487,6 +1554,7 @@ impl Shell {
         let cw = (w - self.side).max(320.0);
         self.hits.clear();
         self.bars.clear();
+        self.panes.clear();
         self.tip = None;
         if std::mem::take(&mut self.entered) {
             c.set(id("enter", 0), 0.0);
@@ -2167,346 +2235,6 @@ impl Shell {
         self.clamp_hits(from, lt, lb);
         self.view = (f32::MIN, f32::MAX);
         c.unclip();
-    }
-
-    /// One plot of a series for every seed, inside a card.
-    fn plot(&self, c: &mut Canvas, r: Rect, run: &RunData, k: usize, hover: Option<(usize, f32)>) {
-        let t = c.t;
-        c.card(r.x, r.y, r.w, r.h, RADIUS);
-        let (name, about) = SERIES[k].1.split_once("  ").unwrap_or((SERIES[k].1, ""));
-        // The openness panel says how long a line must last to count.
-        let windowed = format!("{about}, with a window of {} steps", run.window);
-        let about = if SERIES[k].0 == "openness:persistent" { windowed.as_str() } else { about };
-        let mut title = name.to_string();
-        if let Some(first) = title.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
-        let e = c.label(r.x + 16.0, r.y + 10.0, &title, Font::UiBold, t.text);
-        let all = run.seeds.iter().flat_map(|s| s.series[k].iter().copied()).filter(|v| !v.is_nan());
-        let (mut lo, mut hi) = all.fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
-        // The area the curves are drawn in.
-        let g = Rect { x: r.x + 16.0, y: r.y + 34.0, w: r.w - 32.0, h: r.h - 44.0 };
-        if lo > hi {
-            c.label(e + 10.0, r.y + 10.0, about, Font::UiSmall, t.text3);
-            // Logs are written at checkpoints, so a young run has no curves yet.
-            let nothing_yet = run.seeds.iter().all(|s| s.series[0].is_empty());
-            c.label_mid(g.x + g.w * 0.5, g.y + g.h * 0.5 - c.ch * 0.5, if nothing_yet { "Curves appear at the first checkpoint" } else { "Not measured in this run" }, Font::UiSmall, t.text3);
-            return;
-        }
-        // A series that barely moves is drawn flat, not blown up to fill
-        // the plot, which would make noise look like a signal.
-        let least = 0.02 * hi.abs().max(lo.abs()).max(0.05);
-        if hi - lo < least {
-            let mid = (hi + lo) * 0.5;
-            lo = mid - least * 0.5;
-            hi = mid + least * 0.5;
-        }
-        let pad = (hi - lo) * 0.08;
-        // The scale eases when new data moves it.
-        let lo = c.ease(id("plo", k as u64), (lo - pad) as f32, 0.3) as f64;
-        let hi = c.ease(id("phi", k as u64), (hi + pad) as f32, 0.3) as f64;
-        let gens = run.generations.max(2);
-        let px = |gen: usize| g.x + g.w * gen as f32 / (gens - 1) as f32;
-        let py = |v: f64| g.y + g.h - g.h * ((v - lo) / (hi - lo).max(1e-12)) as f32;
-        for frac in [0.0, 0.5, 1.0] {
-            c.rect(g.x, g.y + g.h * frac, g.w, 1.0, alpha(t.border, 0.7));
-        }
-        if lo < 0.0 && hi > 0.0 {
-            c.rect(g.x, py(0.0), g.w, 1.0, t.border_strong);
-        }
-        let curve = |c: &mut Canvas, v: &[f64], col: Color, width: f32, detail: f32| {
-            let step = ((v.len() as f32 / (g.w / detail)).ceil() as usize).max(1);
-            let mut last: Option<(f32, f32)> = None;
-            for gen in (0..v.len()).step_by(step) {
-                if v[gen].is_nan() {
-                    continue;
-                }
-                let p = (px(gen), py(v[gen]));
-                if let Some(q) = last {
-                    c.line(q, p, width, col);
-                }
-                last = Some(p);
-            }
-        };
-        for s in &run.seeds {
-            if Some(s.seed) != self.seed {
-                curve(c, &s.series[k], alpha(t.text3, if self.seed.is_some() { 0.30 } else { 0.55 }), 1.0, 4.0);
-            }
-        }
-        let chosen = self.seed.and_then(|sd| run.seeds.iter().find(|s| s.seed == sd));
-        {
-            // A soft wash under the main curve, down to the zero line or the floor.
-            let v: &[f64] = chosen.map_or(&run.mean[k], |s| &s.series[k]);
-            let base = if lo < 0.0 && hi > 0.0 { py(0.0) } else { g.y + g.h };
-            let wash = alpha(t.text, 0.05);
-            let step = ((v.len() as f32 / (g.w / 3.0)).ceil() as usize).max(1);
-            let mut last: Option<(f32, f32)> = None;
-            for gen in (0..v.len()).step_by(step) {
-                if v[gen].is_nan() {
-                    continue;
-                }
-                let p = (px(gen), py(v[gen]));
-                if let Some(q) = last {
-                    c.tri(q, p, (p.0, base), wash);
-                    c.tri(q, (p.0, base), (q.0, base), wash);
-                }
-                last = Some(p);
-            }
-        }
-        match chosen {
-            Some(s) => curve(c, &s.series[k], t.text, 1.8, 2.0),
-            None => curve(c, &run.mean[k], t.text, 1.8, 2.0),
-        }
-        let main = chosen.map_or(&run.mean[k], |s| &s.series[k]);
-        match hover {
-            Some((gen, f)) => {
-                let x = g.x + g.w * f;
-                c.rect(x, g.y - 4.0, 1.0, g.h + 8.0, alpha(t.mark, 0.8));
-                // Probe series have gaps: show the nearest measured value.
-                let at = (0..=gen.min(main.len().saturating_sub(1))).rev().find(|&i| !main[i].is_nan());
-                if let Some(i) = at {
-                    c.disc(px(i), py(main[i]), 3.5, t.mark);
-                    c.ring(px(i), py(main[i]), 5.5, 1.5, t.surface);
-                }
-                let value = at.map_or(f64::NAN, |i| main[i]);
-                // An ecological run has epochs, as the note under the curves says.
-                let step = if run.yaml.lines().any(|l| l.trim() == "mode: ecological") { "epoch" } else { "generation" };
-                let text = format!("{step} {gen}   {}", num(value, 3));
-                let room = r.x + r.w - 16.0 - c.measure(&text, Font::Mono) - e - 20.0;
-                c.label(e + 10.0, r.y + 10.0, &c.fit(about, Font::UiSmall, room.max(0.0)), Font::UiSmall, t.text3);
-                c.text_right(r.x + r.w - 16.0, r.y + 10.0, &text, t.mark);
-            }
-            None => {
-                c.label(e + 10.0, r.y + 10.0, &c.fit(about, Font::UiSmall, r.w - (e - r.x) - 110.0), Font::UiSmall, t.text3);
-                c.label_right(r.x + r.w - 16.0, r.y + 10.0, &num(hi - pad as f64, 2), Font::MonoSmall, t.text3);
-            }
-        }
-        c.label_right(r.x + r.w - 16.0, g.y + g.h - c.ch + 1.0, &num(lo + pad as f64, 2), Font::MonoSmall, t.text3);
-    }
-
-    fn draw_run(&mut self, c: &mut Canvas, w: f32, h: f32) {
-        let t = c.t;
-        let Some(info) = self.info() else {
-            let top = self.header(c, "Run", "Curves across generations for every seed", w - 2.0 * PAD);
-            let (title, text) = if self.run_dir.is_some() { ("Starting", "The run appears here as soon as its first files are written.") } else { ("No run open", "Pick one from Runs, or start one from New run.") };
-            self.blank(c, Rect { x: 0.0, y: top, w, h: h - top }, title, text);
-            return;
-        };
-        let (state, col) = self.state(&t, &info);
-        let (done, want) = info.progress();
-        let hash = split_name(&info.name).1;
-        let label = self.label(&info);
-        let name = data::title(&info.name, &label).to_string();
-        // Actions on the right, then the title takes what is left.
-        let mut bx = w - PAD;
-        let lw = c.measure("Lineage", Font::UiBold) + 30.0;
-        bx -= lw;
-        self.button(c, bx, 26.0, Some(lw), "Lineage", Click::Nav(Screen::Lineage), Kind::Secondary, true);
-        if info.active {
-            let sw = c.measure("Stop", Font::UiBold) + 30.0;
-            bx -= sw + 10.0;
-            self.button(c, bx, 26.0, Some(sw), "Stop", Click::Stop, Kind::Danger, true);
-        } else if !info.complete() {
-            let sw = c.measure("Resume", Font::UiBold) + 30.0;
-            bx -= sw + 10.0;
-            self.button(c, bx, 26.0, Some(sw), "Resume", Click::Resume, Kind::Primary, true);
-        }
-        // More seeds for the same config: the run grows, nothing is redone.
-        if !info.active && info.error.is_none() {
-            if self.add == 0 {
-                let sw = c.measure("Add seeds", Font::UiBold) + 30.0;
-                bx -= sw + 10.0;
-                let r = Rect { x: bx, y: 26.0, w: sw, h: CONTROL };
-                self.button(c, bx, 26.0, Some(sw), "Add seeds", Click::AddSeeds(0), Kind::Secondary, true);
-                if self.hot(r) {
-                    self.hint(id("addseeds", 0), "Run more seeds of this same config  (a)");
-                }
-            } else {
-                let go = format!("Add {}", if self.add == 1 { "1 seed".to_string() } else { format!("{} seeds", self.add) });
-                let gw = c.measure("Add 99 seeds", Font::UiBold) + 30.0;
-                bx -= gw + 10.0;
-                self.button(c, bx, 26.0, Some(gw), &go, Click::AddGo, Kind::Primary, true);
-                bx -= 30.0 + 6.0;
-                self.button(c, bx, 26.0, Some(30.0), "+", Click::AddSeeds(1), Kind::Secondary, self.add < 99);
-                bx -= 30.0 + 4.0;
-                self.button(c, bx, 26.0, Some(30.0), "-", Click::AddSeeds(-1), Kind::Secondary, self.add > 1);
-            }
-        }
-        bx = self.tools(c, bx - 12.0, 28.0, &info, &label, 1);
-        let room = (bx - PAD - 150.0).max(120.0);
-        let what = format!("{} brain · config {} · {} of {} {} over all seeds{}", info.arch, hash, done, want, if info.eco { "epochs" } else { "generations" }, if info.eco { " · ecological: no generations, creatures are born and die as the world runs" } else { "" });
-        // A renamed run still says which folder it is.
-        let what = if label.name.is_empty() { what } else { format!("{} · {what}", info.name) };
-        let what = if label.note.is_empty() { what } else { format!("{}  ·  {what}", label.note) };
-        let typing = self.edit.as_ref().filter(|e| e.field == Field::Name(info.dir.clone()) || e.field == Field::Note(info.dir.clone())).map(|e| (e.text.clone(), matches!(e.field, Field::Name(_))));
-        let top = match typing {
-            Some((text, true)) => {
-                self.field(c, Rect { x: PAD - 10.0, y: 15.0, w: room.min(460.0) + 150.0, h: 32.0 }, &text, "A name for this run", true);
-                c.label(PAD, 51.0, &c.fit(&what, Font::Ui, room), Font::Ui, t.text2);
-                88.0
-            }
-            Some((text, false)) => {
-                c.label(PAD, TITLE_Y, &c.fit(&name, Font::Title, room), Font::Title, t.text);
-                self.field(c, Rect { x: PAD - 10.0, y: 46.0, w: (room + 150.0).min(680.0), h: 30.0 }, &text, "A note about this run", true);
-                88.0
-            }
-            None => {
-                let top = self.header(c, &name, &what, room);
-                let mut tx = PAD + c.measure(&c.fit(&name, Font::Title, room), Font::Title) + 14.0;
-                if label.pinned {
-                    glyph(c, 0, tx + 4.0, 33.0, t.accent);
-                    tx += 20.0;
-                }
-                self.pill(c, tx, 23.0, state, col);
-                top
-            }
-        };
-
-        let body = h - top - 20.0;
-        let Some(run) = self.run.clone() else {
-            self.blank(c, Rect { x: 0.0, y: top, w, h: body }, "Reading logs", "Curves appear once the first checkpoint has been written.");
-            return;
-        };
-
-        // Seeds, in a card on the left.
-        let lw = 252.0;
-        c.card(PAD, top, lw, body, RADIUS);
-        c.label(PAD + 16.0, top + 14.0, "Seeds", Font::UiBold, t.text);
-        c.label_right(PAD + lw - 16.0, top + 14.0, "foraging", Font::UiSmall, t.text3);
-        let row = 30.0;
-        let list_top = top + 44.0;
-        let visible = ((body - 56.0) / row).floor().max(1.0) as usize;
-        let max_scroll = (run.seeds.len() + 1).saturating_sub(visible);
-        let first = (self.scroll as usize).min(max_scroll);
-        self.scroll = first as f32;
-        self.scrollbar(c, PAD + lw - 8.0, list_top, visible as f32 * row, first, visible, run.seeds.len() + 1);
-        let status = info.status.as_ref();
-        // Entry 0 is "all seeds", then one entry per seed.
-        let chosen_at = self.seed.and_then(|sd| run.seeds.iter().position(|s| s.seed == sd)).map_or(0, |i| i + 1);
-        let hy = c.anim(id("seedsel", 0), list_top + (chosen_at as f32 - first as f32) * row);
-        if hy >= list_top - 1.0 && hy < list_top + visible as f32 * row - 1.0 {
-            c.round(PAD + 6.0, hy, lw - 12.0, row - 2.0, RADIUS, t.selected);
-            c.rect(PAD + 6.0, hy + 6.0, 2.0, row - 14.0, t.mark);
-        }
-        for slot in 0..visible {
-            let entry = first + slot;
-            if entry > run.seeds.len() {
-                break;
-            }
-            let y = list_top + slot as f32 * row;
-            let r = Rect { x: PAD + 6.0, y, w: lw - 12.0, h: row - 2.0 };
-            let chosen = entry == chosen_at;
-            let k = c.anim(id("seedrow", entry as u64), if self.hot(r) && !chosen { 1.0 } else { 0.0 });
-            if k > 0.01 {
-                c.round(r.x, r.y, r.w, r.h, RADIUS, alpha(t.hover, k));
-            }
-            let ty = y + (row - 2.0 - c.ch) * 0.5;
-            if entry == 0 {
-                c.label(PAD + 18.0, ty, "All seeds", if chosen { Font::UiBold } else { Font::Ui }, if chosen { t.text } else { t.text2 });
-                c.label_right(PAD + lw - 16.0, ty, "mean", Font::UiSmall, t.text3);
-                self.hits.push((r, Click::Seed(None)));
-                continue;
-            }
-            let s = &run.seeds[entry - 1];
-            c.text(PAD + 18.0, ty, &format!("{:03}", s.seed), if chosen { t.text } else { t.text2 });
-            match status.and_then(|st| st.seeds.iter().find(|p| p.seed == s.seed)) {
-                Some(p) => {
-                    let frac = p.generation as f32 / p.generations.max(1) as f32;
-                    let tone = if p.complete { t.text3 } else if info.active { t.success } else { t.warning };
-                    self.progress(c, id(&info.name, 100 + s.seed as u64), PAD + 58.0, ty + c.ch * 0.5 - 3.0, 70.0, frac, tone);
-                    c.text_right(PAD + lw - 16.0, ty, &num(p.foraging, 2), if chosen { t.text } else { t.text2 });
-                }
-                None => {
-                    c.label(PAD + 58.0, ty, "waiting", Font::UiSmall, t.text3);
-                }
-            }
-            self.hits.push((r, Click::Seed(Some(s.seed))));
-        }
-
-        // The frozen config, in a card on the right, when there is room.
-        let rw = if w > 1240.0 { 286.0 } else { 0.0 };
-        if rw > 0.0 {
-            let x = w - PAD - rw;
-            c.card(x, top, rw, body, RADIUS);
-            let e = c.label(x + 16.0, top + 14.0, "Config", Font::UiBold, t.text);
-            c.label(e + 8.0, top + 14.0, "frozen", Font::UiSmall, t.text3);
-            let mut y = top + 44.0;
-            let step = c.line_h(Font::MonoSmall) + 2.0;
-            for line in run.yaml.lines() {
-                if y + step > top + body - 10.0 {
-                    break;
-                }
-                match line.split_once(':') {
-                    Some((k, v)) => {
-                        let e = c.label(x + 16.0, y, &format!("{k}:"), Font::MonoSmall, t.text3);
-                        c.label(e, y, &c.fit(v, Font::MonoSmall, x + rw - 14.0 - e), Font::MonoSmall, t.text);
-                    }
-                    None => {
-                        c.label(x + 16.0, y, line, Font::MonoSmall, t.text);
-                    }
-                }
-                y += step;
-            }
-        }
-
-        // Curves across generations.
-        let px = PAD + lw + GAP;
-        let pw = w - px - PAD - if rw > 0.0 { rw + GAP } else { 0.0 };
-        let foot = 46.0;
-        // Only what this run measured is plotted. Up to five plots stack in
-        // one column. More than that go in two.
-        let shown = run.shown.clone();
-        let cols = if shown.len() > 5 { 2 } else { 1 };
-        let rows = shown.len().div_ceil(cols);
-        let each = ((body - foot + 8.0) / rows as f32).floor();
-        let col_w = (pw - (cols - 1) as f32 * GAP) / cols as f32;
-        let gens = run.generations.max(2);
-        let hover = self.hover_gen(run.generations).map(|g| {
-            let g = g.min(gens - 1);
-            // The crosshair glides to the generation under the mouse.
-            (g, c.ease(id("cross", 0), g as f32 / (gens - 1) as f32, 0.07))
-        });
-        self.plots.clear();
-        for (n, &k) in shown.iter().enumerate() {
-            let r = Rect { x: px + (n / rows) as f32 * (col_w + GAP), y: top + (n % rows) as f32 * each, w: col_w, h: each - 8.0 };
-            self.plot(c, r, &run, k, hover);
-            let area = Rect { x: r.x + 16.0, y: r.y, w: r.w - 32.0, h: r.h };
-            self.plots.push(area);
-            self.hits.push((area, Click::Plot));
-        }
-        // A generation axis under each column, with the replays of the
-        // chosen seed marked.
-        let ay = top + each * rows as f32 - 2.0;
-        let marks = self.tree_seed().and_then(|sd| run.seeds.iter().find(|s| s.seed == sd)).map(|s| s.replays.clone()).unwrap_or_default();
-        let every = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0].into_iter().find(|e| gens as f32 / e <= 12.0 / cols as f32).unwrap_or(1000.0);
-        for col in 0..cols {
-            let (x0, w0) = (px + col as f32 * (col_w + GAP) + 16.0, col_w - 32.0);
-            let gx = |g: f32| x0 + w0 * g / (gens - 1) as f32;
-            let mut g = 0.0;
-            while g < gens as f32 {
-                c.rect(gx(g), ay, 1.0, 5.0, t.border_strong);
-                c.label_mid(gx(g), ay + 7.0, &format!("{g:.0}"), Font::MonoSmall, t.text3);
-                g += every;
-            }
-            for &m in &marks {
-                let x = gx(m as f32);
-                c.tri((x - 4.5, ay - 7.0), (x + 4.5, ay - 7.0), (x, ay + 1.0), t.text2);
-            }
-        }
-        let what = if info.eco { "epochs" } else { "generations" };
-        let hint = if !marks.is_empty() {
-            format!("The axis counts {what}. Markers are the replays of seed {}. Click the curves to open the nearest one in the instrument.", self.tree_seed().unwrap_or(0))
-        } else if info.eco {
-            format!("The axis counts {what}. This run has no replays. Watch an ecological world live from New run.")
-        } else {
-            "This seed has no replays".to_string()
-        };
-        // Why the openness panel is missing, when it is.
-        let hint = match &run.openness_note {
-            Some(note) => format!("{hint}  {note}."),
-            None => hint,
-        };
-        c.label(px + 16.0, ay + 24.0, &c.fit(&hint, Font::UiSmall, pw - 32.0), Font::UiSmall, t.text3);
     }
 
     fn draw_lineage(&mut self, c: &mut Canvas, w: f32, h: f32) {
