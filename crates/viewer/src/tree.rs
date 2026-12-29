@@ -104,7 +104,12 @@ pub fn load(dir: &Path, seed: u32, stamp: u64) -> Tree {
 fn read(dir: &Path, seed: u32, t: &mut Tree) -> Result<(), String> {
     let (cfg, _) = runner::load_run(dir)?;
     let sdir = runner::seed_dir(dir, seed);
-    let cols = store::read_cols(&sdir.join("lineage.parquet"), &["id", "parent_id", "generation", "birth_tick", "death_tick"]).map_err(|_| "no lineage.parquet yet for this seed. It is written at each checkpoint".to_string())?;
+    let file = sdir.join("lineage.parquet");
+    if !file.is_file() {
+        // Some runs never get one, and then there is nothing to wait for.
+        return Err(if cfg.log.lineage { "This seed has no lineage.parquet yet. It is written at each checkpoint." } else { "The tree is drawn from the full lineage, and this run was set to keep none (log.lineage is false)." }.into());
+    }
+    let cols = store::read_cols(&file, &["id", "parent_id", "generation", "birth_tick", "death_tick"])?;
     let mut col = cols.into_iter().map(|c| c.into_iter().map(|v| v as i64).collect::<Vec<i64>>());
     let mut next = || col.next().unwrap_or_default();
     let mut rows = Rows { id: next(), parent: next(), generation: next(), birth: next(), death: next() };
@@ -385,6 +390,30 @@ mod tests {
         grow_epochs(&mut t, &rows(&[[0, -1, 1, 0, -1], [1, -1, 2, 15, -1]]), 10, 2).unwrap();
         assert_eq!((t.founders, t.common_ancestor, t.count.clone()), (2, None, vec![1, 2]));
         assert!(grow_epochs(&mut Tree::blank(Path::new(""), 0, 0), &rows(&[[1, 0, 0, 0, -1]]), 10, 1).is_err());
+    }
+
+    /// A run that keeps no full lineage is not said to be waiting for one,
+    /// and a damaged file is not said to be missing.
+    #[test]
+    fn a_missing_lineage_is_explained() {
+        let base = std::env::temp_dir().join(format!("em-view-no-tree-{}", std::process::id()));
+        let yaml = "name: bare\nseeds: 1\nworld: { size: [32, 32], food_count: 64 }\npopulation: 32\nlifetime_ticks: 20\ngenerations: 2\nbrain: { architecture: reflex }\n";
+        for (keep, says) in [(false, "log.lineage is false"), (true, "written at each checkpoint")] {
+            let mut cfg = Config::from_yaml_new(yaml).unwrap();
+            cfg.log.lineage = keep;
+            let dir = runner::run_all(cfg, &base, &[0], &Options { threads: 1, ..Default::default() }).unwrap().0;
+            let file = runner::seed_dir(&dir, 0).join("lineage.parquet");
+            assert_eq!(file.is_file(), keep);
+            if keep {
+                std::fs::write(&file, "damaged").unwrap();
+                let said = load(&dir, 0, 0).error.unwrap();
+                assert!(said.contains("lineage.parquet: ") && !said.contains(says), "{said}");
+                std::fs::remove_file(&file).unwrap();
+            }
+            let said = load(&dir, 0, 0).error.unwrap();
+            assert!(said.contains(says), "{said}");
+        }
+        let _ = std::fs::remove_dir_all(base);
     }
 
     /// A real ecological run, finished and unfinished, against em openness.

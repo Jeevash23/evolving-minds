@@ -15,6 +15,7 @@ The simulation is unchanged and writes the same bytes as 0.1.0.
 
 **App.**
 - The family tree of an ecological run is built from births, deaths and parents. Before, the app read the log as if it had generations, and drew a wrong tree with a wrong common ancestor. The common ancestor and the counts are checked against `em openness`.
+- The Lineage screen says so when a run was set to keep no full lineage. Before, it said that the file was still to come.
 - Once a population has one common ancestor, its family tree is coloured by the branches that parted next. Before, it was all one colour. No lineage is coloured near red any more, because red marks what is chosen.
 - Small grey text in the light theme is darker. It now has a contrast of at least 4.5 to 1 on every ground.
 - The curves of the Overview draw the lowest and the highest measured value in every column of pixels, so no peak is lost. Before, a long run was drawn from every n-th generation, and most values of a probe that is measured now and then were skipped. The readout names the generation a value was measured in.
