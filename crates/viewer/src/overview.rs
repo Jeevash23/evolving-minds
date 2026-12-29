@@ -586,7 +586,7 @@ impl Shell {
 mod tests {
     use super::*;
 
-    /// A thousand generations measured every fifth, as in the h1 runs, on
+    /// A thousand generations measured every fifth, as in a long run, on
     /// plots of the widths the app draws. No column of pixels loses its
     /// lowest or its highest value, wherever the measured points fall.
     #[test]
