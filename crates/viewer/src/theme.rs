@@ -83,7 +83,7 @@ pub const LIGHT: Theme = Theme {
     border_strong: rgb(0xcdcdc7),
     text: rgb(0x0b0c0f),
     text2: rgb(0x46484e),
-    text3: rgb(0x787b82),
+    text3: rgb(0x62656c),
     accent: rgb(0x0b0c0f),
     on_accent: rgb(0xffffff),
     mark: rgb(0xe0321c),
@@ -149,9 +149,10 @@ impl Theme {
         mix(self.cell, if v >= 0.0 { self.pos } else { self.neg }, v.abs().min(1.0).sqrt())
     }
 
-    /// A tint for a lineage. Soft, so it is never mistaken for a food cue.
+    /// A tint for a lineage. Soft, so it is never mistaken for a food cue,
+    /// and never near red, which marks the thing under study.
     pub fn lineage(&self, root: u32) -> Color {
-        let h = (root as f32 * 0.618_034).fract() * 6.0;
+        let h = (45.0 + 275.0 * (root as f32 * 0.618_034 + 0.5).fract()) / 60.0;
         let (c, m) = self.tint;
         let x = c * (1.0 - (h % 2.0 - 1.0).abs());
         let (r, g, b) = match h as u32 {
@@ -219,5 +220,53 @@ pub fn save_sidebar(folded: bool) {
             let _ = std::fs::create_dir_all(d);
         }
         let _ = std::fs::write(p, if folded { "folded\n" } else { "open\n" });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contrast of two colours, as WCAG 2 defines it.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let light = |c: Color| {
+            let f = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+        };
+        let (x, y) = (light(a), light(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Small text can be read on every ground it is set on.
+    #[test]
+    fn text_stands_out_in_both_themes() {
+        for (name, t) in [("light", LIGHT), ("dark", DARK)] {
+            for (what, ink) in [("text", t.text), ("text2", t.text2), ("text3", t.text3)] {
+                for (on, ground) in [("bg", t.bg), ("surface", t.surface), ("well", t.well), ("chrome", t.chrome), ("hover", t.hover), ("selected", t.selected)] {
+                    let k = contrast(ink, ground);
+                    assert!(k >= 4.5, "{name}: {what} on {on} is {k:.2} to 1");
+                }
+            }
+        }
+    }
+
+    /// No lineage is close to the red that marks the chosen thing.
+    #[test]
+    fn a_lineage_is_never_red() {
+        let hue = |c: Color| {
+            let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
+            let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+            let h = if hi == r { (g - b) / (hi - lo) } else if hi == g { 2.0 + (b - r) / (hi - lo) } else { 4.0 + (r - g) / (hi - lo) };
+            (h * 60.0).rem_euclid(360.0)
+        };
+        for t in [LIGHT, DARK] {
+            for root in 0..500 {
+                let away = (hue(t.lineage(root)) - hue(t.mark) + 180.0).rem_euclid(360.0) - 180.0;
+                assert!(away.abs() > 30.0, "founder {root} is {away:.0} degrees from the mark");
+            }
+        }
     }
 }

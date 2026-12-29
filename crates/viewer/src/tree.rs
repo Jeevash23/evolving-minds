@@ -308,6 +308,15 @@ fn lay_out(t: &mut Tree, tick: impl Fn(&TreeNode) -> i64) {
         lines = lines.into_iter().flat_map(|l| if t.nodes[l].at <= now && !children[l].is_empty() { children[l].iter().map(|&c| c as usize).collect() } else { vec![l] }).collect();
         parted = now;
     }
+    // A branch has its colour from the fork on.
+    for l in &mut lines {
+        while let p @ 0.. = t.nodes[*l].parent {
+            if children[p as usize].len() > 1 {
+                break;
+            }
+            *l = p as usize;
+        }
+    }
     for n in &mut t.nodes {
         n.clan = TRUNK;
     }
