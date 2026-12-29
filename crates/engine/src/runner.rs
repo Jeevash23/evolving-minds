@@ -509,8 +509,12 @@ pub const HOME_CUE_SHARE_STRICT: f64 = 0.6;
 /// generations. None if nothing was probed yet.
 pub fn run_index(run_dir: &Path, seed: u32) -> Option<(f64, f64)> {
     let data = store::read_cols(&seed_dir(run_dir, seed).join("generations.parquet"), &["learning_index_mean", "foraging"]).ok()?;
-    let probed: Vec<f64> = data[0].iter().copied().filter(|x| !x.is_nan()).collect();
-    let forage = &data[1];
+    index_of(&data[0], &data[1])
+}
+
+/// The same from the two columns themselves, one value for each generation.
+pub fn index_of(learning: &[f64], forage: &[f64]) -> Option<(f64, f64)> {
+    let probed: Vec<f64> = learning.iter().copied().filter(|x| !x.is_nan()).collect();
     if probed.is_empty() || forage.is_empty() {
         return None;
     }

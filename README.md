@@ -73,7 +73,7 @@ In the app, press `g` on the sweep for its grid, Enter on a run for its curves, 
 | Instrument | F3 | One generation. Click a curve, or press F3 for the final population. The world in 2D or 3D, the chosen creature's senses, energy, brain activity and genome, and how well everyone picks the good food as the life goes on. Knock out a unit, drop food, branch from any tick. Every intervention is logged and can be replayed |
 | Lineage | F4 | The family tree of the last generation, back to the common ancestor |
 | New run | F5 | Pick a config, set seeds and threads, start it in the background or watch one world live |
-| Sweep grid | `g` | A sweep over its axes, with learners, learning index, foraging or progress in every tile, and a Fisher test between any two tiles |
+| Sweep grid | `g` | A sweep over its axes, with learners, learning index, foraging or progress in every tile, the same over the generations (`t`), and a Fisher test between any two tiles |
 
 F6 switches between light and dark. The app can also draw any screen to a PNG without opening a window, which is how it is tested.
 

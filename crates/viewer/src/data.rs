@@ -129,8 +129,10 @@ pub struct Alike {
     /// Convergence index of born wiring over all pairs, and their distance.
     pub wiring: f64,
     pub wiring_distance: f64,
-    /// The worst approach share of every seed, the number behind the verdict.
+    /// The worst approach share of every seed, the number behind the
+    /// verdict, and which seed each is.
     pub shares: Vec<f64>,
+    pub seeds: Vec<u32>,
     /// Whether the reply compared its populations by the old verdict. The
     /// solutions and the wiring of chooser pairs follow the reply's rule.
     pub by_old_rule: bool,
@@ -158,7 +160,8 @@ pub(crate) fn load_converge(file: &Path) -> Option<std::collections::HashMap<Str
     let mut out = std::collections::HashMap::new();
     for cell in reply["cells"].as_array()? {
         let folder = Path::new(cell["run_dir"].as_str()?).file_name()?.to_string_lossy().to_string();
-        let shares = reply["populations"].as_array().map(|p| p.iter().filter(|x| x["cell"] == cell["cell"]).map(|x| f(&x["behaviour"]["worst_approach_share"])).filter(|x| !x.is_nan()).collect()).unwrap_or_default();
+        let all = reply["populations"].as_array().into_iter().flatten().filter(|x| x["cell"] == cell["cell"]);
+        let (shares, seeds) = all.map(|x| (f(&x["behaviour"]["worst_approach_share"]), x["seed"].as_u64().unwrap_or(0) as u32)).filter(|x| !x.0.is_nan()).unzip();
         out.insert(folder, Alike {
             populations: cell["populations"].as_u64().unwrap_or(0),
             choosers: cell["choosers"].as_u64().unwrap_or(0),
@@ -170,6 +173,7 @@ pub(crate) fn load_converge(file: &Path) -> Option<std::collections::HashMap<Str
             wiring: f(&cell["all_pairs"]["wiring"]["total"]["convergence_index"]),
             wiring_distance: f(&cell["all_pairs"]["wiring"]["total"]["distance"]),
             shares,
+            seeds,
             // A reply made before the stricter verdict led says nothing, and used the old one.
             by_old_rule: reply["lead"].as_str() != Some("strict"),
         });
@@ -486,6 +490,30 @@ pub struct Spread {
     pub half: [Vec<f64>; 2],
 }
 
+/// One measure of the seeds of a cell over the generations: their median and
+/// the quartiles around it. Not a number where no seed measured it.
+#[derive(Clone, Default)]
+pub struct Curve {
+    pub middle: Vec<f64>,
+    pub half: [Vec<f64>; 2],
+}
+
+impl Curve {
+    /// From one column for each seed. They can be of different lengths, as
+    /// in a cell that is at work.
+    fn of(seeds: &[&[f64]]) -> Curve {
+        let mut c = Curve::default();
+        for g in 0..seeds.iter().map(|s| s.len()).max().unwrap_or(0) {
+            let mut v: Vec<f64> = seeds.iter().filter_map(|s| s.get(g).copied()).filter(|x| !x.is_nan()).collect();
+            v.sort_by(f64::total_cmp);
+            c.middle.push(quantile(&v, 0.5));
+            c.half[0].push(quantile(&v, 0.25));
+            c.half[1].push(quantile(&v, 0.75));
+        }
+        c
+    }
+}
+
 /// The value a share `q` of the way through sorted values, between two of
 /// them where it falls between two. The rule NumPy uses by default.
 fn quantile(sorted: &[f64], q: f64) -> f64 {
@@ -525,8 +553,14 @@ pub struct SweepCell {
     pub seeds: usize,
     /// Learning index of every seed that was probed (`runner::run_index`).
     pub index: Vec<f64>,
-    /// Foraging of the same seeds, over their last five generations.
+    /// Foraging of every seed over its last five generations.
     pub foraging: Vec<f64>,
+    /// Which seeds those are, of the index and of the foraging.
+    pub seeds_of: [Vec<u32>; 2],
+    /// The learning index and the foraging over the generations.
+    pub curves: Arc<[Curve; 2]>,
+    /// Seeds whose log cannot be read.
+    pub unread: usize,
     /// How alike its seeds ended, if a converge reply holds this cell.
     pub alike: Option<Alike>,
     /// What the cell's files looked like when it was read.
@@ -602,12 +636,30 @@ fn load_sweep(root: &Path, name: &str, stamp: u64, stamps: &[u64], before: Optio
             let stamp = stamps.get(i).copied().unwrap_or(0);
             if let Some(old) = before.and_then(|b| b.cells.iter().find(|c| c.dir == dir && c.stamp == stamp)) {
                 let alike = alike_of(&dir);
-                return SweepCell { dir, at, seeds: old.seeds, index: old.index.clone(), foraging: old.foraging.clone(), alike, stamp };
+                return SweepCell { dir, at, seeds: old.seeds, index: old.index.clone(), foraging: old.foraging.clone(), seeds_of: old.seeds_of.clone(), curves: old.curves.clone(), unread: old.unread, alike, stamp };
             }
             let seeds = runner::load_run(&dir).map(|(_, m)| m.seeds).unwrap_or_default();
-            let (index, foraging) = seeds.iter().filter_map(|&s| runner::run_index(&dir, s)).unzip();
+            let (mut index, mut foraging, mut seeds_of, mut logs, mut unread) = (Vec::new(), Vec::new(), [Vec::new(), Vec::new()], Vec::new(), 0);
+            for &s in &seeds {
+                let sdir = runner::seed_dir(&dir, s);
+                let Ok(log) = store::read_cols(&sdir.join("generations.parquet"), &["learning_index_mean", "foraging"]) else {
+                    unread += store::log_fault(&sdir).is_some() as usize;
+                    continue;
+                };
+                // A run with no learning probe still has its foraging.
+                if let Some((i, _)) = runner::index_of(&log[0], &log[1]) {
+                    index.push(i);
+                    seeds_of[0].push(s);
+                }
+                if let Some((_, f)) = runner::index_of(&[0.0], &log[1]) {
+                    foraging.push(f);
+                    seeds_of[1].push(s);
+                }
+                logs.push(log);
+            }
+            let curves = Arc::new([0, 1].map(|k| Curve::of(&logs.iter().map(|l| l[k].as_slice()).collect::<Vec<_>>())));
             let alike = alike_of(&dir);
-            SweepCell { dir, at, seeds: seeds.len(), index, foraging, alike, stamp }
+            SweepCell { dir, at, seeds: seeds.len(), index, foraging, seeds_of, curves, unread, alike, stamp }
         })
         .collect();
     Ok(SweepData { name: name.to_string(), stamp, seeds: sweep.seeds, axes, cells, converge: alike.is_some().then(|| wanted.clone()), converge_wanted: wanted })
@@ -1014,6 +1066,19 @@ mod tests {
         assert_eq!((median[0][0], s.half[0][0], s.half[1][0], s.all[0][0], s.all[1][0]), (4.0, 2.0, 6.0, 0.0, 8.0));
         assert_eq!((median[0][1], s.half[0][1], s.half[1][1]), (100.0, 100.0, 100.0));
         assert_eq!(quantile(&[1.0, 2.0], 0.25), 1.25);
+    }
+
+    /// The middle of the seeds of a cell in each generation, with a seed that
+    /// is behind the others and a probe that runs now and then.
+    #[test]
+    fn a_curve_is_the_median_and_quartiles_of_the_seeds() {
+        let nan = f64::NAN;
+        let seeds: [&[f64]; 5] = [&[1.0, nan, 5.0], &[2.0, nan, 7.0], &[3.0, nan], &[4.0, nan], &[10.0]];
+        let c = Curve::of(&seeds);
+        assert_eq!((c.middle[0], c.half[0][0], c.half[1][0]), (3.0, 2.0, 4.0));
+        assert!(c.middle[1].is_nan() && c.half[0][1].is_nan());
+        assert_eq!((c.middle.len(), c.middle[2], c.half[0][2], c.half[1][2]), (3, 6.0, 5.5, 6.5));
+        assert!(Curve::of(&[]).middle.is_empty());
     }
 
     /// A generation with both a replay and a checkpoint is shown from the

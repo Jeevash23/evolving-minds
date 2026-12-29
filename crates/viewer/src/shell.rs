@@ -56,6 +56,8 @@ const NAV: [(Screen, &str, &str); 5] = [(Screen::Runs, "Runs", "F1"), (Screen::R
 enum Click {
     Nav(Screen),
     OpenRun(PathBuf),
+    /// A run with one of its seeds chosen.
+    OpenSeed(PathBuf, u32),
     Seed(Option<u32>),
     Config(usize),
     Seeds(i32),
@@ -92,6 +94,8 @@ enum Click {
     OpenSweep(String),
     Measure(u8),
     TrashSweep(String),
+    /// Show the tiles of the sweep grid over the generations, or not.
+    Curves,
     /// Start or stop comparing tiles of the sweep grid, and choose one.
     Compare,
     Pick(grid::Pick),
@@ -288,6 +292,8 @@ pub struct Shell {
     /// Lead with the old verdict on choosing by cue on the sweep grid.
     pub old_verdict: bool,
     from_sweep: bool,
+    /// The tiles of the grid show curves over the generations.
+    curves: bool,
     /// Comparing tiles of the grid, and the one or two chosen so far.
     compare: bool,
     picks: Vec<grid::Pick>,
@@ -427,6 +433,7 @@ impl Shell {
             measure: 0,
             old_verdict: false,
             from_sweep: false,
+            curves: false,
             compare: false,
             picks: Vec::new(),
             offer_undo: false,
@@ -525,6 +532,7 @@ impl Shell {
             self.entered = true;
         }
         self.screen = screen;
+        self.plots.clear();
         self.scroll = 0.0;
         self.pans = [0.0; 4];
     }
@@ -944,6 +952,11 @@ impl Shell {
                 Ok(String::new())
             }
             Click::TrashSweep(name) => self.sweep_to_trash(name),
+            Click::Curves => {
+                self.curves = !self.curves;
+                self.scroll = 0.0;
+                Ok(String::new())
+            }
             Click::Compare => {
                 self.compare = !self.compare;
                 self.picks.clear();
@@ -1015,6 +1028,14 @@ impl Shell {
             Click::OpenRun(dir) => {
                 self.from_sweep = self.screen == Screen::Sweep;
                 self.open_run(dir);
+                Ok(String::new())
+            }
+            Click::OpenSeed(dir, seed) => {
+                self.from_sweep = self.screen == Screen::Sweep;
+                self.open_run(dir);
+                self.seed = Some(seed);
+                // Its row is brought into view. The pane stops at its end.
+                self.pans[Pane::Seeds as usize] = ((seed as f32 - 6.0) * overview::SEED_ROW).max(0.0);
                 Ok(String::new())
             }
             Click::Seed(s) => {
@@ -2020,7 +2041,7 @@ impl Shell {
         let mut groups: Vec<(&str, &[(&str, &str)])> = match self.screen {
             Screen::Runs => vec![("The list", &[("Up, Down", "move through it"), ("Enter", "open a run or a folder, or unfold a sweep"), ("g", "a sweep on a grid over its axes"), ("/", "search"), ("s", "change the order"), ("Esc", "up to the folder above")]), ("The run under the bar", &[("r", "rename it"), ("n", "write a note on it"), ("p", "pin it to the top, or unpin"), ("Delete", "move it to the trash, a whole sweep too"), ("u", "undo the last move to the trash"), ("t", "open the trash")])],
             Screen::Run => vec![("The run", &[("Up, Down", "move through the seeds"), ("Enter", "choose that seed, or all of them"), ("click a curve", "open the nearest generation kept"), ("click a title", "show that plot large, and back"), ("r, n, p", "rename, note, pin this run"), ("Delete", "move this run to the trash"), ("a", "add seeds, then + and - and Enter")])],
-            Screen::Sweep => vec![("The grid", &[("arrows", "move over the tiles"), ("Enter", "open the run of that tile"), ("Space", "choose it for comparing"), ("c", "compare two tiles, by a Fisher exact test"), ("m, 1 to 7", "what the tiles show"), ("v", "which verdict on choosing leads"), ("PgUp, PgDn", "scroll"), ("Delete", "move the whole sweep to the trash")])],
+            Screen::Sweep => vec![("The grid", &[("arrows", "move over the tiles"), ("Enter", "open the run of that tile"), ("Space", "choose it for comparing"), ("click a dot", "open the run at that seed"), ("t", "the measure over the generations"), ("c", "compare two tiles, by a Fisher exact test"), ("m, 1 to 7", "what the tiles show"), ("v", "which verdict on choosing leads"), ("PgUp, PgDn", "scroll"), ("Delete", "move the whole sweep to the trash")])],
             Screen::Launch => vec![("Configs", &[("Up, Down", "choose a config"), ("/", "search"), ("Enter", "start it in the background"), ("w", "watch it live, saving nothing"), ("PgUp, PgDn", "scroll the file")])],
             Screen::Lineage => vec![("The tree", &[("point at it", "light up a line back to its founder"), ("click", "open that creature in the nearest generation kept")])],
             Screen::Instrument => crate::app::HELP.to_vec(),

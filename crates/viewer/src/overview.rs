@@ -11,13 +11,13 @@ use crate::data::{counts, MANY};
 /// The least height of a plot before the column of plots scrolls.
 const PLOT_H: f32 = 112.0;
 /// Height of one seed in the list.
-const SEED_ROW: f32 = 30.0;
+pub(super) const SEED_ROW: f32 = 30.0;
 
 /// The measured values of a series that have to be drawn so that nothing
 /// is lost: of those that share a column of pixels, the lowest and the
 /// highest, in the order they were measured. `column` says where on the
 /// axis a generation falls.
-fn thin(v: &[f64], column: impl Fn(usize) -> i32) -> Vec<usize> {
+pub(super) fn thin(v: &[f64], column: impl Fn(usize) -> i32) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     // The column at work, and its lowest and highest value so far.
     let mut now: Option<(i32, usize, usize)> = None;
@@ -51,14 +51,45 @@ fn thin(v: &[f64], column: impl Fn(usize) -> i32) -> Vec<usize> {
     out
 }
 
+/// Draw a band between two series over the generations. The band of a column
+/// of pixels runs from the lowest low to the highest high in it.
+pub(super) fn band(c: &mut Canvas, [low, high]: &[Vec<f64>; 2], px: impl Fn(usize) -> f32, py: impl Fn(f64) -> f32, ink: Color) {
+    let column = |g: usize| px(g) as i32;
+    let mut last: Option<(f32, f32, f32)> = None;
+    for part in (0..low.len()).filter(|&i| !low[i].is_nan()).collect::<Vec<_>>().chunk_by(|&a, &b| column(a) == column(b)) {
+        let bottom = part.iter().map(|&i| low[i]).fold(f64::MAX, f64::min);
+        let top = part.iter().map(|&i| high[i]).fold(f64::MIN, f64::max);
+        let p = (px(part[0]), py(top), py(bottom));
+        if let Some(q) = last {
+            c.tri((q.0, q.1), (p.0, p.1), (p.0, p.2), ink);
+            c.tri((q.0, q.1), (p.0, p.2), (q.0, q.2), ink);
+        }
+        last = Some(p);
+    }
+}
+
+/// Draw a series as a line through every value that has to be seen.
+pub(super) fn curve(c: &mut Canvas, v: &[f64], px: impl Fn(usize) -> f32, py: impl Fn(f64) -> f32, room: f32, col: Color, width: f32) {
+    let points = thin(v, |g| px(g) as i32);
+    // A line with a peak in every column would fill in if it were thick.
+    let width = if points.len() as f32 > room * 0.8 { width.min(1.1) } else { width };
+    for pair in points.windows(2) {
+        c.line((px(pair[0]), py(v[pair[0]])), (px(pair[1]), py(v[pair[1]])), width, col);
+    }
+    // A single measured point is a dot, or it would not be seen.
+    if let [only] = points[..] {
+        c.disc(px(only), py(v[only]), width + 0.7, col);
+    }
+}
+
 /// The generation nearest to `g` in which this series was measured.
-fn measured_near(v: &[f64], g: usize) -> Option<usize> {
+pub(super) fn measured_near(v: &[f64], g: usize) -> Option<usize> {
     (0..v.len()).filter(|&i| !v[i].is_nan()).min_by_key(|&i| i.abs_diff(g))
 }
 
 /// A value of a series, with as many digits as its range on the axis
 /// needs. A count is a whole number, unless it is a mean of several.
-fn figure(v: f64, range: f64, count: bool) -> String {
+pub(super) fn figure(v: f64, range: f64, count: bool) -> String {
     if v.is_nan() {
         return "–".into();
     }
@@ -168,36 +199,13 @@ impl Shell {
         }
 
         let column = |gen: usize| px(gen) as i32;
-        let curve = |c: &mut Canvas, v: &[f64], col: Color, width: f32| {
-            let points = thin(v, column);
-            // A line with a peak in every column would fill in if it were thick.
-            let width = if points.len() as f32 > g.w * 0.8 { width.min(1.1) } else { width };
-            for pair in points.windows(2) {
-                c.line((px(pair[0]), py(v[pair[0]])), (px(pair[1]), py(v[pair[1]])), width, col);
-            }
-            // A single measured point is a dot, or it would not be seen.
-            if let [only] = points[..] {
-                c.disc(px(only), py(v[only]), width + 0.7, col);
-            }
-        };
+        let curve = |c: &mut Canvas, v: &[f64], col: Color, width: f32| curve(c, v, px, py, g.w, col, width);
         let chosen = self.seed.and_then(|sd| run.seeds.iter().find(|s| s.seed == sd));
         let main: &[f64] = chosen.map_or(&run.middle[k], |s| &s.series[k]);
         match &run.spread {
             Some(spread) => {
-                for (band, ink) in [(&spread[k].all, 0.05), (&spread[k].half, if chosen.is_some() { 0.09 } else { 0.15 })] {
-                    // The band of a column of pixels runs from the lowest
-                    // low to the highest high in it.
-                    let mut last: Option<(f32, f32, f32)> = None;
-                    for part in (0..band[0].len()).filter(|&i| !band[0][i].is_nan()).collect::<Vec<_>>().chunk_by(|&a, &b| column(a) == column(b)) {
-                        let low = part.iter().map(|&i| band[0][i]).fold(f64::MAX, f64::min);
-                        let high = part.iter().map(|&i| band[1][i]).fold(f64::MIN, f64::max);
-                        let p = (px(part[0]), py(high), py(low));
-                        if let Some(q) = last {
-                            c.tri((q.0, q.1), (p.0, p.1), (p.0, p.2), alpha(t.text, ink));
-                            c.tri((q.0, q.1), (p.0, p.2), (q.0, q.2), alpha(t.text, ink));
-                        }
-                        last = Some(p);
-                    }
+                for (of, ink) in [(&spread[k].all, 0.05), (&spread[k].half, if chosen.is_some() { 0.09 } else { 0.15 })] {
+                    band(c, of, px, py, alpha(t.text, ink));
                 }
                 if chosen.is_some() {
                     curve(c, &run.middle[k], alpha(t.text3, 0.8), 1.0);

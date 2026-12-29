@@ -6,8 +6,9 @@
 //! above the grid. The tiles marked "all" pool the seeds of a row, of a
 //! column, or of the whole grid.
 
+use super::overview::{band, curve, figure, measured_near};
 use super::*;
-use crate::data::{SweepCell, SweepData};
+use crate::data::{Curve, SweepCell, SweepData};
 use em_engine::runner::{HOME_CUE_SHARE, HOME_CUE_SHARE_STRICT, LEARNER_INDEX};
 
 /// The measures a tile can show, each with the line that explains it.
@@ -24,6 +25,14 @@ pub(super) const MEASURES: [(&str, &str); 7] = [
 
 /// The first of the measures that come from a converge reply.
 const ALIKE: usize = 4;
+
+/// What the tiles show over the generations, for the measures that every
+/// generation has. The first two are about one number, the index.
+const OVER_TIME: [&str; 3] = [
+    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number is that of the end of the runs. Every tile has the same scale",
+    "Learning index. The line is the median of the seeds of a cell and the band their middle half. A learner ends above the broken line at 0.1. The large number is that of the end of the runs. Every tile has the same scale",
+    "Mean net energy from food per creature. The line is the median of the seeds of a cell and the band their middle half. The large number is that of the end of the runs. Every tile has the same scale",
+];
 
 const TILE_H: f32 = 80.0;
 const TOTAL_W: f32 = 116.0;
@@ -84,9 +93,27 @@ fn seeds_text(n: usize) -> String {
 #[derive(Clone, Copy)]
 struct Strip<'a> {
     values: &'a [f64],
+    /// Which seed each is, and the run they are of.
+    seeds: &'a [u32],
+    dir: &'a Path,
     ends: (f64, f64),
     line: Option<f64>,
     index: bool,
+}
+
+/// The curve of a tile, on the scale that all tiles share.
+#[derive(Clone, Copy)]
+struct Drawn<'a> {
+    curve: &'a Curve,
+    ends: (f64, f64),
+    generations: usize,
+    line: Option<f64>,
+    /// The generation pointed at, in any of the tiles.
+    at: Option<usize>,
+    /// The numbers of the axes stand beside the tiles of the first column
+    /// and under those of the last row.
+    first: bool,
+    last: bool,
 }
 
 /// A tile the keyboard can go to: where it is, from the top of the grid,
@@ -125,6 +152,8 @@ struct Tile<'a> {
     heat: Option<f32>,
     /// One dot per seed.
     strip: Option<Strip<'a>>,
+    /// The measure over the generations, in place of the dots.
+    drawn: Option<Drawn<'a>>,
     /// A progress bar instead of dots.
     bar: Option<f32>,
     /// The cell is not finished: how far it is, and whether it is at work.
@@ -155,6 +184,7 @@ impl Shell {
             Key::Char('m') => self.act(Click::Measure((self.measure + 1) % MEASURES.len() as u8)),
             Key::Char(ch @ '1'..='7') => self.act(Click::Measure(ch as u8 - b'1')),
             Key::Char('c') => self.act(Click::Compare),
+            Key::Char('t') => self.act(Click::Curves),
             // Which verdict on choosing by cue leads: the stricter, or the old.
             Key::Char('v') => {
                 self.old_verdict = !self.old_verdict;
@@ -327,7 +357,8 @@ impl Shell {
             return Reading { big: format!("{}%", done * 100 / want), small: format!("{complete} of {total} seeds"), more: String::new(), value: Some(done as f64 / want as f64) };
         }
         let index: Vec<f64> = cells.iter().flat_map(|c| c.index.iter().copied()).collect();
-        let n = index.len();
+        let forage: Vec<f64> = cells.iter().flat_map(|c| c.foraging.iter().copied()).collect();
+        let n = if measure == 2 { forage.len() } else { index.len() };
         if n == 0 {
             // Folders of a sweep are made at its start. A cell with no
             // generation done yet is waiting for its turn.
@@ -346,7 +377,6 @@ impl Shell {
                 Reading { big: num(m, 3), small: seeds_text(n), more: String::new(), value: Some(m) }
             }
             _ => {
-                let forage: Vec<f64> = cells.iter().flat_map(|c| c.foraging.iter().copied()).collect();
                 let m = mean(&forage).unwrap_or(0.0);
                 Reading { big: num(m, 2), small: seeds_text(n), more: String::new(), value: Some(m) }
             }
@@ -374,8 +404,14 @@ impl Shell {
         }
         let index: Vec<f64> = cells.iter().flat_map(|c| c.index.iter().copied()).collect();
         let forage: Vec<f64> = cells.iter().flat_map(|c| c.foraging.iter().copied()).collect();
+        // A seed whose log is damaged is in none of these numbers.
+        let lost: usize = cells.iter().map(|c| c.unread).sum();
+        let lost = if lost > 0 { format!(". The logs of {} cannot be read and are left out", seeds_text(lost)) } else { String::new() };
+        if index.is_empty() && forage.is_empty() {
+            return format!("{what}. Nothing logged yet{lost}");
+        }
         if index.is_empty() {
-            return format!("{what}. Nothing probed yet");
+            return format!("{what}. Foraging {} over the last five generations. The learning probe has not run{lost}{}", num(mean(&forage).unwrap_or(0.0), 2), if opens { ". Click to open the run" } else { "" });
         }
         let learners = index.iter().filter(|&&x| x > LEARNER_INDEX).count();
         let wrong = index.iter().filter(|&&x| x < -LEARNER_INDEX).count();
@@ -384,6 +420,7 @@ impl Shell {
             s += &format!(", {wrong} learn the wrong way round");
         }
         s += &format!(". Mean index {}, foraging {} over the last five generations", num(mean(&index).unwrap_or(0.0), 3), num(mean(&forage).unwrap_or(0.0), 2));
+        s += &lost;
         if opens {
             s += ". Click to open the run";
         }
@@ -424,7 +461,16 @@ impl Shell {
         let (font, top) = if total { (Font::UiBold, r.y + (r.h - c.ch) * 0.5) } else { (Font::Figure, r.y + 11.0) };
         let ink = if !known { t.text3 } else if total { t.text2 } else { t.text };
         let e = c.label(r.x + 12.0, top, &tile.reading.big, font, ink);
-        let room = r.x + r.w - e - if chosen.is_some() { 34.0 } else { 16.0 };
+        // The value at the generation pointed at, on the right.
+        let mut right = r.x + r.w - if chosen.is_some() { 34.0 } else { 16.0 };
+        if let Some(d) = tile.drawn {
+            if let Some(v) = d.at.and_then(|g| measured_near(&d.curve.middle, g)).map(|g| d.curve.middle[g]) {
+                let said = figure(v, (d.ends.1 - d.ends.0) * 0.1, false);
+                c.text_right(right + 4.0, r.y + 17.0, &said, t.mark);
+                right -= c.measure(&said, Font::Mono) + 6.0;
+            }
+        }
+        let room = right - e;
         if room > 24.0 {
             // A narrow total has room for a count only, or for nothing. The
             // tooltip says the rest.
@@ -440,7 +486,10 @@ impl Shell {
             c.label(r.x + 12.0, r.y + 37.0, &c.fit(said, Font::UiSmall, r.w - 20.0), Font::UiSmall, t.text2);
         }
         let (x0, x1, y) = (r.x + 12.0, r.x + r.w - 12.0, r.y + r.h - 15.0);
-        if let Some(Strip { values, ends: (lo, hi), line, index }) = tile.strip {
+        if let Some(d) = tile.drawn {
+            self.over_time(c, r, &d);
+        }
+        if let Some(Strip { values, ends: (lo, hi), line, index, .. }) = tile.strip {
             let px = |v: f64| x0 + ((v - lo) / (hi - lo).max(1e-12)).clamp(0.0, 1.0) as f32 * (x1 - x0);
             c.line((x0, y), (x1, y), 1.0, alpha(t.text3, 0.35));
             if index {
@@ -477,6 +526,64 @@ impl Shell {
         if let Some(click) = click {
             self.hits.push((r, click));
         }
+        // A dot opens the run at its seed. The nearest one is meant.
+        if let Some(s) = tile.strip.filter(|_| hot && !self.compare) {
+            let (lo, hi) = s.ends;
+            let px = |v: f64| x0 + ((v - lo) / (hi - lo).max(1e-12)).clamp(0.0, 1.0) as f32 * (x1 - x0);
+            let (mx, my) = (self.mouse.0 - self.side, self.mouse.1);
+            let near = s.values.iter().zip(s.seeds).map(|(&v, &seed)| ((px(v) - mx).abs(), v, seed)).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, v, seed)) = near.filter(|n| n.0 < 7.0 && (my - y).abs() < 8.0) {
+                c.disc(px(v), y, 3.6, t.mark);
+                self.hint(tile.key ^ (seed as u64 + 1), &format!("Seed {seed}, at {}. Click to open the run at this seed", num(v, 3)));
+                self.hits.push((Rect { x: mx - 7.0, y: y - 8.0, w: 14.0, h: 16.0 }, Click::OpenSeed(s.dir.to_path_buf(), seed)));
+            }
+        }
+    }
+
+    /// The curve of one tile: the median of its seeds inside the band of the
+    /// middle half of them.
+    fn over_time(&mut self, c: &mut Canvas, r: Rect, d: &Drawn) {
+        let t = c.t;
+        let g = Rect { x: r.x + 10.0, y: r.y + 44.0, w: r.w - 20.0, h: r.h - 56.0 };
+        let (lo, hi) = d.ends;
+        let px = |gen: usize| g.x + g.w * gen as f32 / (d.generations.max(2) - 1) as f32;
+        let py = |v: f64| g.y + g.h - g.h * ((v - lo) / (hi - lo).max(1e-12)) as f32;
+        let zero = lo < 0.0 && hi > 0.0;
+        for (v, ink) in [(lo, alpha(t.border, 0.8)), (hi, alpha(t.border, 0.8))].into_iter().chain(zero.then_some((0.0, t.border_strong))) {
+            c.rect(g.x, py(v), g.w, 1.0, ink);
+        }
+        if let Some(line) = d.line {
+            let mut x = g.x;
+            while x < g.x + g.w {
+                c.rect(x, py(line), 3.0f32.min(g.x + g.w - x), 1.0, t.text3);
+                x += 6.0;
+            }
+        }
+        band(c, &d.curve.half, px, py, alpha(t.text, 0.15));
+        curve(c, &d.curve.middle, px, py, g.w, t.text, 1.5);
+        if d.first {
+            let mut said = vec![lo, hi];
+            if zero && (py(0.0) - py(lo)).abs() > 13.0 && (py(0.0) - py(hi)).abs() > 13.0 {
+                said.push(0.0);
+            }
+            for v in said {
+                c.label_right(r.x - 6.0, py(v) - c.ch * 0.5, &figure(v, hi - lo, false), Font::MonoSmall, t.text3);
+            }
+        }
+        if d.last {
+            let y = r.y + r.h + 4.0;
+            let end = (d.generations.max(2) - 1).to_string();
+            c.label(g.x, y, "0", Font::MonoSmall, t.text3);
+            c.label_right(g.x + g.w, y, &end, Font::MonoSmall, t.text3);
+            if g.w > c.measure(&end, Font::MonoSmall) * 2.0 + c.measure("generation", Font::UiSmall) + 24.0 {
+                c.label_mid(g.x + g.w * 0.5, y, "generation", Font::UiSmall, t.text3);
+            }
+        }
+        if let Some(at) = d.at.and_then(|at| measured_near(&d.curve.middle, at)) {
+            c.rect(px(at), g.y - 2.0, 1.0, g.h + 4.0, alpha(t.mark, 0.8));
+            c.disc(px(at), py(d.curve.middle[at]), 3.0, t.mark);
+        }
+        self.plots.push(g);
     }
 
     /// The line beside the measures while comparing: what to do next, or
@@ -555,6 +662,17 @@ impl Shell {
         if self.hot(Rect { x: cx, y: ty, w: bw, h: CONTROL }) {
             self.hint(id("compare", m as u64), &format!("Choose two tiles and test their counts of {} against each other  (c)", self.compared_name(m)));
         }
+        let tw = c.measure("Over generations", Font::UiBold) + 30.0;
+        let timed = m < OVER_TIME.len();
+        let mut tx = cx + bw + 10.0;
+        if tx + tw > PAD + full {
+            (tx, ty) = (PAD, ty + CONTROL + 6.0);
+        }
+        self.button(c, tx, ty, Some(tw), "Over generations", Click::Curves, if self.curves && timed { Kind::Primary } else { Kind::Secondary }, timed);
+        if self.hot(Rect { x: tx, y: ty, w: tw, h: CONTROL }) {
+            self.hint(id("curves", timed as u64), if timed { "Draw the measure of every cell over the generations  (t)" } else { "This measure is of the end of a run only" });
+        }
+        let drawn = self.curves && timed;
         // Under them, on lines of its own: the comparison, or what the
         // tiles show, or the command that makes what is missing.
         let sweep_json = data::sweep_file(&self.root, &sw.name);
@@ -569,7 +687,7 @@ impl Shell {
             let (made, other, wanted) = if self.old_verdict { ("the stricter", "the old", " --verdict old") } else { ("the old", "the stricter", "") };
             (format!("{}. This reply was counted by {made} verdict. This makes one by {other} verdict, in its place.", MEASURES[m].1), false, Some(command(wanted)))
         } else {
-            (format!("{}.", MEASURES[m].1), false, None)
+            (format!("{}.", if drawn { OVER_TIME[m] } else { MEASURES[m].1 }), false, None)
         };
         let mut y = ty + CONTROL + 12.0;
         let (font, ink) = if strong { (Font::Ui, t.text) } else { (Font::UiSmall, t.text2) };
@@ -614,7 +732,27 @@ impl Shell {
                 _ => &[],
             }
         }
+        fn seeds_of(cell: &SweepCell, m: usize) -> &[u32] {
+            match m {
+                0 | 1 => &cell.seeds_of[0],
+                2 => &cell.seeds_of[1],
+                4 => cell.alike.as_ref().map_or(&[], |a| a.seeds.as_slice()),
+                _ => &[],
+            }
+        }
         let dots = |cell| dots_of(cell, m);
+        // The scale of the curves, from the bands of all cells.
+        let of = (m == 2) as usize;
+        let bands = || sw.cells.iter().flat_map(|c| c.curves[of].half.iter().flatten().copied()).filter(|v| !v.is_nan());
+        let (mut clo, mut chi) = (bands().fold(0.0, f64::min), bands().fold(0.0, f64::max));
+        if m < 2 {
+            chi = chi.max(1.2 * LEARNER_INDEX);
+        }
+        if chi - clo < 1e-9 {
+            (clo, chi) = (clo - 0.5, chi + 0.5);
+        }
+        let generations = sw.cells.iter().map(|c| c.curves[of].middle.len()).max().unwrap_or(0);
+        let gutter = if drawn { [clo, chi, 0.0].iter().map(|&v| c.measure(&figure(v, chi - clo, false), Font::MonoSmall)).fold(0.0, f32::max) + 10.0 } else { 0.0 };
         let all: Vec<f64> = sw.cells.iter().flat_map(|c| dots(c).iter().copied()).collect();
         let (mut dlo, mut dhi) = (all.iter().copied().fold(f64::INFINITY, f64::min), all.iter().copied().fold(f64::NEG_INFINITY, f64::max));
         if m < 2 {
@@ -636,7 +774,7 @@ impl Shell {
             blocks = blocks.iter().flat_map(|b| (0..axis.1.len()).map(move |v| b.iter().copied().chain([v]).collect())).collect();
         }
         let totals = rows > 1 && cols > 1;
-        let label_w = if n >= 2 { axes[n - 2].1.iter().map(|v| c.measure(v, Font::Ui)).fold(c.measure(&axes[n - 2].0, Font::UiSmall), f32::max) + 18.0 } else { 0.0 };
+        let label_w = if n >= 2 { axes[n - 2].1.iter().map(|v| c.measure(v, Font::Ui)).fold(c.measure(&axes[n - 2].0, Font::UiSmall), f32::max) + 18.0 } else { 0.0 } + gutter;
         let fixed = label_w + (cols - 1) as f32 * TILE_GAP + if totals { TILE_GAP + 6.0 + TOTAL_W } else { 0.0 };
         let min_tile = 104.0;
         let mut per_row = blocks.len();
@@ -644,14 +782,17 @@ impl Shell {
             per_row -= 1;
         }
         let room = (full - (per_row - 1) as f32 * BLOCK_GAP) / per_row as f32;
-        let tile_w = ((room - fixed) / cols as f32).clamp(56.0, 210.0);
+        let tile_w = ((room - fixed) / cols as f32).clamp(56.0, if drawn { 340.0 } else { 210.0 });
         let block_w = fixed + cols as f32 * tile_w;
         let title_h = if outer > 0 { 30.0 } else { 0.0 };
         let head_h = if n >= 1 { 44.0 } else { 0.0 };
-        let block_h = title_h + head_h + rows as f32 * (TILE_H + TILE_GAP) - TILE_GAP + if totals { 6.0 + TILE_GAP + TOTAL_H } else { 0.0 };
         let lines = blocks.len().div_ceil(per_row);
-
         let (lt, lb) = (y + 14.0, h - 12.0);
+        let axis_h = if drawn { 22.0 } else { 0.0 };
+        let around = title_h + head_h + axis_h - TILE_GAP + if totals { 6.0 + TILE_GAP + TOTAL_H } else { 0.0 };
+        // Curves take what height there is.
+        let tile_h = if drawn { ((((lb - lt) + BLOCK_GAP) / lines as f32 - BLOCK_GAP - around) / rows as f32 - TILE_GAP).clamp(112.0, 190.0).floor() } else { TILE_H };
+        let block_h = around + rows as f32 * (tile_h + TILE_GAP);
         let content = lines as f32 * (block_h + BLOCK_GAP) - BLOCK_GAP;
         let view = (lb - lt).max(40.0);
         self.view_h = view;
@@ -662,6 +803,9 @@ impl Shell {
         self.view = (lt, lb);
         let from = self.hits.len();
         self.tiles.clear();
+        let seen = self.mouse.1 >= lt && self.mouse.1 <= lb;
+        let pointed = if drawn && seen { self.hover_gen(generations) } else { None };
+        self.plots.clear();
         self.grid_top = lt - at;
         // The line a seed has to pass, marked on its dots.
         let pass = match m {
@@ -722,13 +866,13 @@ impl Shell {
             };
             let salt = id(&sw.name, 500 + b as u64);
             for r in 0..rows {
-                let ty = y + r as f32 * (TILE_H + TILE_GAP);
+                let ty = y + r as f32 * (tile_h + TILE_GAP);
                 let row_said = if n >= 2 { format!("{} {}", axes[n - 2].0, axes[n - 2].1[r]) } else { String::new() };
                 if n >= 2 {
-                    c.label(bx, ty + (TILE_H - c.ch) * 0.5, &axes[n - 2].1[r], Font::Ui, t.text2);
+                    c.label(bx, ty + (tile_h - c.ch) * 0.5, &axes[n - 2].1[r], Font::Ui, t.text2);
                 }
                 for k in 0..cols {
-                    let rect = Rect { x: col_x(k), y: ty, w: tile_w, h: TILE_H };
+                    let rect = Rect { x: col_x(k), y: ty, w: tile_w, h: tile_h };
                     let key = salt ^ id("tile", (r * 1000 + k) as u64);
                     let mut what = said.clone();
                     if n >= 2 {
@@ -749,18 +893,24 @@ impl Shell {
                                 // At work means its files moved a moment ago, not only that its sweep is running.
                                 (done as f32 / want.max(1) as f32, x.active && x.modified.elapsed().is_ok_and(|d| d.as_secs() < 60))
                             });
-                            let strip = (m != 3 && !dots(cell).is_empty()).then(|| Strip { values: dots(cell), ends: (dlo, dhi), line: pass, index: m < 2 });
+                            let strip = (m != 3 && !drawn && !dots(cell).is_empty()).then(|| Strip { values: dots(cell), seeds: seeds_of(cell, m), dir: &cell.dir, ends: (dlo, dhi), line: pass, index: m < 2 });
+                            let time = drawn.then(|| Drawn { curve: &cell.curves[of], ends: (clo, chi), generations, line: (m < 2).then_some(LEARNER_INDEX), at: pointed, first: k == 0, last: r + 1 == rows });
                             let bar = (m == 3).then(|| each[i].value.unwrap_or(0.0) as f32);
                             let mut tip = self.account(&what, &[cell], on_disk && !self.compare);
                             if let Some((frac, busy)) = partial {
                                 tip = if frac > 0.0 { format!("{} and {:.0}% done. {tip}", if busy { "At work" } else { "Stopped" }, 100.0 * frac) } else { format!("Waiting for its turn. {tip}") };
                             }
+                            if let Some(g) = pointed.filter(|_| drawn).and_then(|g| measured_near(&cell.curves[of].middle, g)) {
+                                let v = |x: &[f64]| figure(x[g], (chi - clo) * 0.1, false);
+                                let q = &cell.curves[of];
+                                tip = format!("Generation {g}, median {}, middle half {} to {}. {tip}", v(&q.middle), v(&q.half[0]), v(&q.half[1]));
+                            }
                             let (count, seeds) = self.compared(m, &[cell]);
-                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) { -1.0 } else { heat(each[i].value) }), strip, bar, partial, click: on_disk.then(|| Click::OpenRun(cell.dir.clone())), tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                            self.tile(c, rect, Tile { reading: &each[i], heat: Some(if bare(cell) || drawn { -1.0 } else { heat(each[i].value) }), strip, drawn: time, bar, partial, click: on_disk.then(|| Click::OpenRun(cell.dir.clone())), tip, key, pick: Some(Pick { key, what, count, seeds }) });
                         }
                         None => {
                             let none = Reading { big: "--".into(), small: "no such cell".into(), more: String::new(), value: None };
-                            self.tile(c, rect, Tile { reading: &none, heat: Some(0.0), strip: None, bar: None, partial: None, click: None, tip: String::new(), key, pick: None });
+                            self.tile(c, rect, Tile { reading: &none, heat: Some(if drawn { -1.0 } else { 0.0 }), strip: None, drawn: None, bar: None, partial: None, click: None, tip: String::new(), key, pick: None });
                         }
                     }
                 }
@@ -771,11 +921,11 @@ impl Shell {
                     let tip = self.account(&what, &cells, false);
                     let (count, seeds) = self.compared(m, &cells);
                     let key = salt ^ id("rowall", r as u64);
-                    self.tile(c, Rect { x: total_x, y: ty + (TILE_H - TOTAL_H) * 0.5, w: TOTAL_W, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                    self.tile(c, Rect { x: total_x, y: ty + (tile_h - TOTAL_H) * 0.5, w: TOTAL_W, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, drawn: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
                 }
             }
             if totals {
-                let ty = y + rows as f32 * (TILE_H + TILE_GAP) + 6.0;
+                let ty = y + rows as f32 * (tile_h + TILE_GAP) + axis_h + 6.0;
                 c.label(bx, ty + (TOTAL_H - c.ch) * 0.5, "all", Font::UiSmall, t.text3);
                 for k in 0..cols {
                     let cells = pool(None, Some(k));
@@ -784,7 +934,7 @@ impl Shell {
                     let tip = self.account(&what, &cells, false);
                     let (count, seeds) = self.compared(m, &cells);
                     let key = salt ^ id("colall", k as u64);
-                    self.tile(c, Rect { x: col_x(k), y: ty, w: tile_w, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                    self.tile(c, Rect { x: col_x(k), y: ty, w: tile_w, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, drawn: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
                 }
                 let cells = pool(None, None);
                 let reading = self.reading(m, &cells);
@@ -792,7 +942,7 @@ impl Shell {
                 let tip = self.account(&what, &cells, false);
                 let (count, seeds) = self.compared(m, &cells);
                 let key = salt ^ id("all", 0);
-                self.tile(c, Rect { x: total_x, y: ty, w: TOTAL_W, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
+                self.tile(c, Rect { x: total_x, y: ty, w: TOTAL_W, h: TOTAL_H }, Tile { reading: &reading, heat: None, strip: None, drawn: None, bar: None, partial: None, click: None, tip, key, pick: Some(Pick { key, what, count, seeds }) });
             }
         }
         self.clamp_hits(from, lt, lb);
