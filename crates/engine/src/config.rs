@@ -7,7 +7,12 @@ use sha2::{Digest, Sha256};
 
 /// Bumped whenever a change to the engine would alter the results of an
 /// existing config. Stored in every checkpoint and replay.
-pub const ENGINE_VERSION: &str = concat!("em-engine ", env!("CARGO_PKG_VERSION"), " sim-18");
+pub const ENGINE_VERSION: &str = "em-engine 0.1.0 sim-18";
+
+/// The first part of `ENGINE_VERSION`. It names the engine whose files these
+/// are and not the release, so a release that leaves the simulation alone
+/// writes the same bytes and reads and resumes the runs of the one before.
+const ENGINE: &str = "em-engine 0.1.0";
 
 /// The simulation number in `ENGINE_VERSION`, and the oldest one whose runs
 /// this build still gives byte for byte. Every option added since then is
@@ -29,7 +34,7 @@ pub fn version() -> String {
 /// `em selfcheck --as` uses it, to show that this build still writes the
 /// bytes of that number when no newer option is asked for.
 pub fn write_as(sim: &str) -> Result<(), String> {
-    let full = format!("em-engine {} {sim}", env!("CARGO_PKG_VERSION"));
+    let full = format!("{ENGINE} {sim}");
     if !reads(&full) {
         return Err(format!("cannot write as '{sim}'. This build reproduces sim-{OLDEST_SIM} to sim-{SIM}"));
     }
@@ -46,7 +51,7 @@ pub fn sim_now() -> u32 {
 /// Whether a file stamped with this version can be read here: the same
 /// engine, with a simulation number from `OLDEST_SIM` up to `SIM`.
 pub fn reads(version: &str) -> bool {
-    version.strip_prefix(concat!("em-engine ", env!("CARGO_PKG_VERSION"), " sim-")).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (OLDEST_SIM..=SIM).contains(&n))
+    version.strip_prefix(ENGINE).and_then(|v| v.strip_prefix(" sim-")).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (OLDEST_SIM..=SIM).contains(&n))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

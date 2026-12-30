@@ -3,9 +3,9 @@ resolver = "2"
 members = ["crates/engine", "crates/gpu", "crates/cli", "crates/viewer"]
 
 [workspace.package]
-# The version is part of ENGINE_VERSION, which every run file and the
-# determinism references carry. Raising it needs new references.
-version = "0.1.0"
+# The version of the release. Run files and the determinism references carry
+# ENGINE_VERSION in crates/engine/src/config.rs, which does not follow it.
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 authors = ["The Evolving Minds authors"]

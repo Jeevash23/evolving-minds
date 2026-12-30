@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "em-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "em-engine",
  "em-gpu",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "em-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "parquet",
  "serde",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "em-gpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "em-engine",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "em-viewer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "em-cli",
  "em-engine",

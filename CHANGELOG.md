@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1, 30 December 2026
 
-The simulation is unchanged and writes the same bytes as 0.1.0.
+The simulation is unchanged and writes the same bytes as 0.1.0. Runs made with 0.1.0 open and resume here, and the other way round.
+
+**Read this if you used 0.1.0 with predators.** When predators evolve or live in the world, going back in time in the instrument showed another life than the one before. Numbers read off that screen should be read again. The logs were not affected.
 
 **Command line.**
 - `em` refuses an option the command does not have, and an option whose value is missing. Before, it ignored them and ran something else. `em learners --score` takes the probe versions 1 and 2 only.

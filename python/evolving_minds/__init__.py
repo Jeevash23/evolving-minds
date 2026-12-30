@@ -16,4 +16,4 @@ from .recording import Recording, squash
 from .run import Run, Sweep, record
 
 __all__ = ["Recording", "Run", "Sweep", "record", "squash", "cli", "binary", "EmError"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"

@@ -45,6 +45,8 @@ git ls-files -z -- configs python docs results/determinism README.md AGENTS.md L
     | xargs -0 -I{} cp --parents {} "$stage/"
 cp dist/evolving-minds.desktop dist/evolving-minds.png "$stage/"
 mkdir -p dist
-tar -C "$target" -czf "dist/$name.tar.gz" "$name"
+# The files belong to nobody in particular. Without this, tar writes the
+# login name of whoever built it beside every file.
+tar -C "$target" --owner=0 --group=0 --numeric-owner --sort=name -czf "dist/$name.tar.gz" "$name"
 rm -rf "$stage"
 echo "dist/$name.tar.gz  $(du -h "dist/$name.tar.gz" | cut -f1)"

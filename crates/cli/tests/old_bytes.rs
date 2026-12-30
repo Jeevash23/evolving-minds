@@ -25,4 +25,7 @@ fn files_of_older_simulation_numbers_are_read() {
     assert!(reads(ENGINE_VERSION) && reads("em-engine 0.1.0 sim-2"));
     assert!(!reads("em-engine 0.1.0 sim-1") && !reads(&format!("em-engine 0.1.0 sim-{}", SIM + 1)) && !reads("em-engine 0.2.0 sim-2"));
     assert!(OLDEST_SIM == 2 && ENGINE_VERSION.ends_with(&format!("sim-{SIM}")));
+    // Release 0.1.0 stamped its runs so. Later releases of the same engine
+    // write the same stamp, or they could not read or resume those runs.
+    assert_eq!(ENGINE_VERSION, "em-engine 0.1.0 sim-18");
 }
